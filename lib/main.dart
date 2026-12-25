@@ -1,9 +1,15 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:isolate';
+import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_notification_listener/flutter_notification_listener.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+const String kPaymentPortName = 'pocketsplit_payment_port';
 
 const List<String> kCategories = [
   'Food',
@@ -11,6 +17,33 @@ const List<String> kCategories = [
   'Travel',
   'Shopping',
   'Other',
+];
+
+const List<String> kPaymentPackageHints = [
+  'com.naviapp', // Navi UPI
+  'paisa',       // Google Pay
+  'phonepe',
+  'paytm',
+  'amazon',
+  'upi',
+  'bhim',
+  'cred',
+  'dreamplug',
+  'supermoney',
+  'fampay',
+  'slice',
+  'mobikwik',
+  'freecharge',
+  'messaging',   // Google / Samsung / OEM Messages
+  'mms',
+  'sms',
+  'sbi',
+  'hdfc',
+  'icici',
+  'axis',
+  'kotak',
+  'yono',
+  'bank',
 ];
 
 IconData categoryIcon(String cat) {
@@ -26,6 +59,226 @@ IconData categoryIcon(String cat) {
     default:
       return Icons.receipt_long;
   }
+}
+
+String guessCategory(String text) {
+  final t = text.toLowerCase();
+  if (RegExp(
+    r'zomato|swiggy|mess|canteen|cafe|tea|coffee|pizza|biryani|food|bakery|hotel|juice|snacks',
+  ).hasMatch(t)) {
+    return 'Food';
+  }
+  if (RegExp(
+    r'uber|ola|rapido|auto|bus|irctc|train|petrol|fuel|metro|redbus',
+  ).hasMatch(t)) {
+    return 'Travel';
+  }
+  if (RegExp(
+    r'hostel|rent|jio|airtel|vi |bsnl|wifi|recharge|bill|laundry|electricity',
+  ).hasMatch(t)) {
+    return 'Hostel & Bills';
+  }
+  if (RegExp(
+    r'amazon|flipkart|myntra|blinkit|zepto|instamart|mart|store|bazaar',
+  ).hasMatch(t)) {
+    return 'Shopping';
+  }
+  return 'Other';
+}
+
+class ParsedPayment {
+  final double amount;
+  final String merchant;
+  final String category;
+
+  ParsedPayment({
+    required this.amount,
+    required this.merchant,
+    required this.category,
+  });
+}
+
+ParsedPayment? parsePaymentNotification(String rawText) {
+  final text = rawText.replaceAll('\n', ' ').trim();
+  final lower = text.toLowerCase();
+
+  // 1. Ignore OTPs, failed payments, refunds, collect requests, and Navi promos
+  const ignoreWords = [
+    'otp',
+    'failed',
+    'declined',
+    'insufficient',
+    'reversed',
+    'refund',
+    'cashback',
+    'navi coins',
+    'coins',
+    'reward',
+    'won ',
+    'scratch',
+    'claim',
+    'offer',
+    'bonus',
+    'refer',
+    'loan',
+    'insurance',
+    'starting at',
+    'up to',
+    'upto',
+    'unlock',
+    'requested',
+    'requesting',
+    'collect request',
+    'payment request',
+    'due on',
+    'bill generated',
+  ];
+  if (ignoreWords.any((w) => lower.contains(w))) return null;
+
+  // 2. Require a clear debit / outgoing payment signal
+  const debitWords = [
+    'debited',
+    'paid',
+    'sent',
+    'money sent',
+    'spent',
+    'deducted',
+    'transferred',
+    'withdrawn',
+    'payment of',
+    'payment successful',
+    'trf to',
+  ];
+  final hasDebit = debitWords.any((w) => lower.contains(w));
+
+  // Ignore incoming credits (while allowing bank SMSes like "debited ...; RAMESH credited")
+  const creditWords = [
+    'received',
+    'credited to your',
+    'credited with',
+    'has been credited',
+    'deposited',
+  ];
+  if (!hasDebit ||
+      (creditWords.any((w) => lower.contains(w)) && !lower.contains('debited'))) {
+    return null;
+  }
+
+  // 3. Extract INR amount (supports "Rs. 240", "₹150", "INR 99.50", and "debited by 150.0")
+  final currencyMatch = RegExp(
+    r'(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+  ).firstMatch(text);
+  final debitByMatch = RegExp(
+    r'(?:debited by|paid|sent|spent|deducted|payment of)\s*(?:rs\.?|inr|₹)?\s*([0-9,]+(?:\.[0-9]{1,2})?)',
+    caseSensitive: false,
+  ).firstMatch(text);
+
+  final amtStr = (currencyMatch?.group(1) ?? debitByMatch?.group(1))
+      ?.replaceAll(',', '');
+  final amount = double.tryParse(amtStr ?? '');
+  if (amount == null || amount <= 0 || amount > 500000) return null;
+
+  // 4. Extract and clean merchant name
+  final merchMatch = RegExp(
+    r'(?:paid to|trf to|transferred to|sent to|to|at|vpa)\s+([A-Za-z0-9 &._@-]{2,28})',
+    caseSensitive: false,
+  ).firstMatch(text);
+
+  String merchant = merchMatch?.group(1)?.trim() ?? 'UPI Payment';
+  merchant = merchant
+      .replaceAll(
+        RegExp(
+          r'\s+(?:successful|successfully|completed|done|on|via|using|through|with|ref|refno|upi|from|date|if|avl|bal)\b.*$',
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .replaceAll(RegExp(r'[.,;:\-]+$'), '')
+      .trim();
+  if (merchant.length < 2) merchant = 'UPI Payment';
+
+  return ParsedPayment(
+    amount: amount,
+    merchant: merchant,
+    category: guessCategory('$merchant $text'),
+  );
+}
+
+/// Runs in a background isolate even when PocketSplit is closed
+@pragma('vm:entry-point')
+void paymentNotificationCallback(NotificationEvent evt) async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final pkg = (evt.packageName ?? '').toLowerCase();
+  if (pkg.contains('pocket_split')) return;
+
+  final isTargetApp = kPaymentPackageHints.any((hint) => pkg.contains(hint));
+  if (!isTargetApp) return;
+
+  final combined = '${evt.title ?? ''} ${evt.text ?? ''}'.trim();
+  if (combined.isEmpty) return;
+
+  final parsed = parsePaymentNotification(combined);
+  if (parsed == null) return;
+
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+
+  final raw = prefs.getString('expenses_v1');
+  final List<Expense> expenses = [];
+  if (raw != null && raw.isNotEmpty) {
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    for (final item in decoded) {
+      expenses.add(Expense.fromJson(item as Map<String, dynamic>));
+    }
+  }
+
+  // Deduplicate: skip if the same amount was logged within the last 2 minutes
+  // (e.g., Navi UPI alert + bank debit SMS for the same payment)
+  final now = DateTime.now();
+  final isDuplicate = expenses.any((e) {
+    final diff = now.difference(e.date).inSeconds.abs();
+    return diff <= 120 && (e.amount - parsed.amount).abs() < 0.01;
+  });
+  if (isDuplicate) return;
+
+  final expense = Expense(
+    id: now.millisecondsSinceEpoch.toString(),
+    merchant: parsed.merchant,
+    amount: parsed.amount,
+    category: parsed.category,
+    date: now,
+    autoDetected: true,
+  );
+
+  expenses.insert(0, expense);
+  await prefs.setString(
+    'expenses_v1',
+    jsonEncode(expenses.map((e) => e.toJson()).toList()),
+  );
+
+  // Background Supabase sync if configured
+  final supaUrl = (prefs.getString('supabase_url') ?? '').trim();
+  final supaKey = (prefs.getString('supabase_key') ?? '').trim();
+  if (supaUrl.isNotEmpty && supaKey.isNotEmpty) {
+    try {
+      await http.post(
+        Uri.parse('$supaUrl/rest/v1/expenses'),
+        headers: {
+          'apikey': supaKey,
+          'Authorization': 'Bearer $supaKey',
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates',
+        },
+        body: jsonEncode(expense.toSupabaseJson()),
+      );
+    } catch (_) {}
+  }
+
+  // Refresh open UI immediately
+  final sendPort = IsolateNameServer.lookupPortByName(kPaymentPortName);
+  sendPort?.send(expense.id);
 }
 
 void main() => runApp(const PocketSplitApp());
@@ -58,6 +311,7 @@ class Expense {
   final DateTime date;
   final List<String> splitWith;
   final List<String> settled;
+  final bool autoDetected;
 
   Expense({
     required this.id,
@@ -67,12 +321,24 @@ class Expense {
     required this.date,
     this.splitWith = const [],
     this.settled = const [],
+    this.autoDetected = false,
   });
 
   double get perPersonShare =>
       splitWith.isEmpty ? amount : amount / (splitWith.length + 1);
 
   Map<String, dynamic> toJson() => {
+        'id': id,
+        'merchant': merchant,
+        'amount': amount,
+        'category': category,
+        'date': date.toIso8601String(),
+        'split_with': splitWith,
+        'settled': settled,
+        'auto_detected': autoDetected,
+      };
+
+  Map<String, dynamic> toSupabaseJson() => {
         'id': id,
         'merchant': merchant,
         'amount': amount,
@@ -92,16 +358,22 @@ class Expense {
         date: DateTime.tryParse(map['date']?.toString() ?? '') ?? DateTime.now(),
         splitWith: List<String>.from(map['split_with'] ?? const []),
         settled: List<String>.from(map['settled'] ?? const []),
+        autoDetected: map['auto_detected'] == true,
       );
 
-  Expense copyWith({List<String>? settled}) => Expense(
+  Expense copyWith({
+    List<String>? splitWith,
+    List<String>? settled,
+  }) =>
+      Expense(
         id: id,
         merchant: merchant,
         amount: amount,
         category: category,
         date: date,
-        splitWith: splitWith,
+        splitWith: splitWith ?? this.splitWith,
         settled: settled ?? this.settled,
+        autoDetected: autoDetected,
       );
 }
 
@@ -112,7 +384,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tabIndex = 0;
   List<Expense> _expenses = [];
   double _monthlyBudget = 5000;
@@ -121,19 +393,34 @@ class _HomeScreenState extends State<HomeScreen> {
   String _supabaseKey = '';
   bool _syncing = false;
 
+  bool _listenerHasPermission = false;
+  bool _listenerRunning = false;
+  final ReceivePort _uiPort = ReceivePort();
+
   final _budgetCtrl = TextEditingController();
   final _geminiCtrl = TextEditingController();
   final _supaUrlCtrl = TextEditingController();
   final _supaKeyCtrl = TextEditingController();
 
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  bool get _hasSupabase =>
+      _supabaseUrl.trim().isNotEmpty && _supabaseKey.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadData();
+    _initAutoDetect();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    IsolateNameServer.removePortNameMapping(kPaymentPortName);
+    _uiPort.close();
     _budgetCtrl.dispose();
     _geminiCtrl.dispose();
     _supaUrlCtrl.dispose();
@@ -141,11 +428,90 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  bool get _hasSupabase =>
-      _supabaseUrl.trim().isNotEmpty && _supabaseKey.trim().isNotEmpty;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _reloadLocalExpenses();
+      _refreshListenerStatus();
+    }
+  }
 
-  Future<void> _loadData() async {
+  Future<void> _initAutoDetect() async {
+    if (!_isAndroid) return;
+
+    IsolateNameServer.removePortNameMapping(kPaymentPortName);
+    IsolateNameServer.registerPortWithName(_uiPort.sendPort, kPaymentPortName);
+    _uiPort.listen((_) async {
+      await _reloadLocalExpenses();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Payment auto-detected and logged!')),
+        );
+      }
+    });
+
+    await NotificationsListener.initialize(
+      callbackHandle: paymentNotificationCallback,
+    );
+    await _refreshListenerStatus();
+  }
+
+  Future<void> _refreshListenerStatus() async {
+    if (!_isAndroid) return;
+    final hasPerm = await NotificationsListener.hasPermission ?? false;
+    final running = await NotificationsListener.isRunning ?? false;
+    if (!mounted) return;
+    setState(() {
+      _listenerHasPermission = hasPerm;
+      _listenerRunning = running;
+    });
+  }
+
+  Future<void> _toggleAutoDetect() async {
+    if (!_isAndroid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Auto-detection runs on Android APK (not web preview).'),
+        ),
+      );
+      return;
+    }
+
+    if (_listenerRunning) {
+      await NotificationsListener.stopService();
+      await _refreshListenerStatus();
+      return;
+    }
+
+    // Android 13+ requires POST_NOTIFICATIONS for the foreground service banner
+    await Permission.notification.request();
+
+    final hasPerm = await NotificationsListener.hasPermission ?? false;
+    if (!hasPerm) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Enable Notification Access for PocketSplit, then come back.',
+            ),
+          ),
+        );
+      }
+      await NotificationsListener.openPermissionSettings();
+      return;
+    }
+
+    await NotificationsListener.startService(
+      foreground: true,
+      title: 'PocketSplit Auto-Detect',
+      description: 'Watching for Navi, UPI & bank payment alerts',
+    );
+    await _refreshListenerStatus();
+  }
+
+  Future<void> _reloadLocalExpenses() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
     final raw = prefs.getString('expenses_v1');
     final List<Expense> loaded = [];
     if (raw != null && raw.isNotEmpty) {
@@ -154,9 +520,16 @@ class _HomeScreenState extends State<HomeScreen> {
         loaded.add(Expense.fromJson(item as Map<String, dynamic>));
       }
     }
+    if (mounted) {
+      setState(() => _expenses = loaded);
+    }
+  }
+
+  Future<void> _loadData() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _reloadLocalExpenses();
 
     setState(() {
-      _expenses = loaded;
       _monthlyBudget = prefs.getDouble('monthly_budget') ?? 5000;
       _geminiKey = prefs.getString('gemini_key') ?? '';
       _supabaseUrl = prefs.getString('supabase_url') ?? '';
@@ -217,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await http.post(
         Uri.parse('$_supabaseUrl/rest/v1/expenses'),
         headers: _supaHeaders,
-        body: jsonEncode(e.toJson()),
+        body: jsonEncode(e.toSupabaseJson()),
       );
     } catch (_) {}
   }
@@ -285,6 +658,51 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _expenses.removeWhere((e) => e.id == id));
     await _saveLocal();
     await _syncDelete(id);
+  }
+
+  Future<void> _updateSplitFriends(Expense e) async {
+    final ctrl = TextEditingController(text: e.splitWith.join(', '));
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Split "${e.merchant}"'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Friends (comma-separated)',
+            hintText: 'Ravi, Kiran',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: const Text('Save Split'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+
+    if (result == null) return;
+    final friends = result
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final keptSettled = e.settled.where((f) => friends.contains(f)).toList();
+    final updated = e.copyWith(splitWith: friends, settled: keptSettled);
+    final idx = _expenses.indexWhere((x) => x.id == e.id);
+    if (idx != -1) {
+      setState(() => _expenses[idx] = updated);
+      await _saveLocal();
+      await _syncUpsert(updated);
+    }
   }
 
   Future<void> _toggleSettled(Expense e, String friend) async {
@@ -382,6 +800,35 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildAutoDetectBanner() {
+    final active = _listenerRunning && _listenerHasPermission;
+    return Card(
+      color: active
+          ? Colors.teal.withValues(alpha: 0.18)
+          : Colors.amber.withValues(alpha: 0.12),
+      child: ListTile(
+        leading: Icon(
+          active ? Icons.sensors : Icons.sensors_off,
+          color: active ? Colors.tealAccent : Colors.amber,
+        ),
+        title: Text(
+          active ? 'Auto-Detect Payments: ON' : 'Auto-Detect Payments: OFF',
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+        ),
+        subtitle: Text(
+          active
+              ? 'Catching Navi, GPay, PhonePe, Paytm & bank alerts'
+              : 'Tap to auto-log payments when notifications arrive',
+          style: const TextStyle(fontSize: 12),
+        ),
+        trailing: Switch(
+          value: active,
+          onChanged: (_) => _toggleAutoDetect(),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDashboard() {
     final spent = _thisMonthTotal;
     final ratio = _monthlyBudget > 0 ? (spent / _monthlyBudget) : 0.0;
@@ -397,6 +844,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
       children: [
+        _buildAutoDetectBanner(),
+        const SizedBox(height: 8),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -461,9 +910,18 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
         const SizedBox(height: 16),
-        const Text(
-          'Recent Expenses',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Recent Expenses',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            Text(
+              'Tap any item to split',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         if (_expenses.isEmpty)
@@ -471,7 +929,7 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.only(top: 40),
             child: Center(
               child: Text(
-                'No expenses yet.\nTap "Add Expense" to paste a UPI SMS or scan a bill.',
+                'No expenses yet.\nTurn on Auto-Detect above or tap "Add Expense".',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey.shade400),
               ),
@@ -492,8 +950,38 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
+                  onTap: () => _updateSplitFriends(e),
                   leading: CircleAvatar(child: Icon(categoryIcon(e.category))),
-                  title: Text(e.merchant),
+                  title: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          e.merchant,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (e.autoDetected) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'Auto',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.tealAccent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                   subtitle: Text(
                     e.splitWith.isEmpty
                         ? '${e.category} • ${_fmtDate(e.date)}'
@@ -557,7 +1045,7 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.only(top: 40),
             child: Center(
               child: Text(
-                'No shared expenses yet.\nAdd friend names when logging an expense to split it.',
+                'No shared expenses yet.\nTap any expense on the first tab to split it with friends.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey.shade400),
               ),
@@ -701,46 +1189,23 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
     super.dispose();
   }
 
-  String _guessCategory(String text) {
-    final t = text.toLowerCase();
-    if (RegExp(r'zomato|swiggy|mess|canteen|cafe|tea|pizza|biryani|food|bakery|hotel')
-        .hasMatch(t)) {
-      return 'Food';
-    }
-    if (RegExp(r'uber|ola|rapido|auto|bus|irctc|train|petrol|fuel|metro')
-        .hasMatch(t)) {
-      return 'Travel';
-    }
-    if (RegExp(r'hostel|rent|jio|airtel|wifi|recharge|bill|laundry|electricity')
-        .hasMatch(t)) {
-      return 'Hostel & Bills';
-    }
-    if (RegExp(r'amazon|flipkart|myntra|blinkit|zepto|mart|store').hasMatch(t)) {
-      return 'Shopping';
-    }
-    return 'Other';
-  }
-
   void _parseOfflineSms(String text) {
-    final amtMatch = RegExp(
-      r'(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)',
-      caseSensitive: false,
-    ).firstMatch(text);
-    final merchMatch = RegExp(
-      r'(?:to|at|vpa|paid\s+to)\s+([A-Za-z0-9 &._-]{2,25})',
-      caseSensitive: false,
-    ).firstMatch(text);
-
+    final parsed = parsePaymentNotification(text);
     setState(() {
-      if (amtMatch != null) {
-        _amountCtrl.text = amtMatch.group(1)!.replaceAll(',', '');
+      if (parsed != null) {
+        _amountCtrl.text = parsed.amount.toString();
+        _merchantCtrl.text = parsed.merchant;
+        _category = parsed.category;
+      } else {
+        final amtMatch = RegExp(
+          r'(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)',
+          caseSensitive: false,
+        ).firstMatch(text);
+        if (amtMatch != null) {
+          _amountCtrl.text = amtMatch.group(1)!.replaceAll(',', '');
+        }
+        _category = guessCategory(text);
       }
-      if (merchMatch != null) {
-        _merchantCtrl.text = merchMatch.group(1)!.trim();
-      } else if (_merchantCtrl.text.isEmpty) {
-        _merchantCtrl.text = 'UPI Payment';
-      }
-      _category = _guessCategory(text);
     });
   }
 
@@ -749,11 +1214,15 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
       if (sms != null) {
         _parseOfflineSms(sms);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Extracted offline (add Gemini key for AI mode)')),
+          const SnackBar(
+            content: Text('Extracted offline (add Gemini key for AI mode)'),
+          ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Add a Gemini API key in Settings to scan receipts')),
+          const SnackBar(
+            content: Text('Add a Gemini API key in Settings to scan receipts'),
+          ),
         );
       }
       return;
@@ -817,7 +1286,9 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
         if (sms != null) _parseOfflineSms(sms);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('AI parse failed (${res.statusCode}), used fallback')),
+          SnackBar(
+            content: Text('AI parse failed (${res.statusCode}), used fallback'),
+          ),
         );
       }
     } catch (e) {
@@ -898,7 +1369,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
               maxLines: 2,
               decoration: InputDecoration(
                 labelText: 'Paste UPI / Bank SMS',
-                hintText: 'e.g. Rs. 240 debited via UPI to Zomato',
+                hintText: 'e.g. Payment of Rs. 240 to Zomato successful',
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.auto_awesome),
