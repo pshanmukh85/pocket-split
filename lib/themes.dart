@@ -1,6 +1,5 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PocketThemeStyle extends ThemeExtension<PocketThemeStyle> {
@@ -191,7 +190,6 @@ class ThemeController extends ChangeNotifier {
   }
 
   Future<void> selectPreset(String id) async {
-    HapticFeedback.selectionClick();
     presetId = id;
     notifyListeners();
     await _persist();
@@ -203,7 +201,6 @@ class ThemeController extends ChangeNotifier {
     String? surface,
     double? radius,
   }) async {
-    HapticFeedback.selectionClick();
     presetId = 'custom';
     if (primary != null) customPrimary = primary;
     if (accent != null) customAccent = accent;
