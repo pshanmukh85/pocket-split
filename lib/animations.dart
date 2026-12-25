@@ -1,0 +1,932 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+
+/// Tactile press-squish & spring-bounce wrapper that never blocks taps or swipes
+class BouncyTap extends StatefulWidget {
+  final Widget child;
+  final double scaleFactor;
+
+  const BouncyTap({
+    super.key,
+    required this.child,
+    this.scaleFactor = 0.95,
+  });
+
+  @override
+  State<BouncyTap> createState() => _BouncyTapState();
+}
+
+class _BouncyTapState extends State<BouncyTap>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _scale;
+  Offset? _downPos;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 95),
+      reverseDuration: const Duration(milliseconds: 220),
+    );
+    _scale = Tween<double>(begin: 1.0, end: widget.scaleFactor).animate(
+      CurvedAnimation(
+        parent: _ctrl,
+        curve: Curves.easeOutQuad,
+        reverseCurve: Curves.easeOutBack,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) {
+        _downPos = e.position;
+        _ctrl.forward();
+      },
+      onPointerMove: (e) {
+        if (_downPos != null && (e.position - _downPos!).distance > 12) {
+          _downPos = null;
+          _ctrl.reverse();
+        }
+      },
+      onPointerUp: (_) {
+        _downPos = null;
+        _ctrl.reverse();
+      },
+      onPointerCancel: (_) {
+        _downPos = null;
+        _ctrl.reverse();
+      },
+      child: ScaleTransition(
+        scale: _scale,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Animated opening reveal using assets/app_icon.png with expanding sonar rings
+class AnimatedSplashOverlay extends StatefulWidget {
+  final Widget child;
+
+  const AnimatedSplashOverlay({super.key, required this.child});
+
+  @override
+  State<AnimatedSplashOverlay> createState() => _AnimatedSplashOverlayState();
+}
+
+class _AnimatedSplashOverlayState extends State<AnimatedSplashOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  bool _finished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1450),
+    );
+    _ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() => _finished = true);
+      }
+    });
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_finished) return widget.child;
+
+    final scheme = Theme.of(context).colorScheme;
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+
+    return Stack(
+      children: [
+        widget.child,
+        AnimatedBuilder(
+          animation: _ctrl,
+          builder: (context, _) {
+            final t = _ctrl.value;
+
+            final logoScale = Curves.easeOutBack.transform(
+              (t / 0.42).clamp(0.0, 1.0),
+            );
+            final ringT = ((t - 0.12) / 0.62).clamp(0.0, 1.0);
+            final textT = Curves.easeOutCubic.transform(
+              ((t - 0.28) / 0.34).clamp(0.0, 1.0),
+            );
+            final exitT = Curves.easeInCubic.transform(
+              ((t - 0.78) / 0.22).clamp(0.0, 1.0),
+            );
+
+            return IgnorePointer(
+              ignoring: exitT > 0.3,
+              child: Opacity(
+                opacity: (1.0 - exitT).clamp(0.0, 1.0),
+                child: Transform.scale(
+                  scale: 1.0 + (0.08 * exitT),
+                  child: Container(
+                    color: bg,
+                    alignment: Alignment.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 190,
+                          height: 190,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              if (ringT > 0)
+                                Container(
+                                  width: 105 + (85 * ringT),
+                                  height: 105 + (85 * ringT),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: scheme.primary.withAlpha(
+                                        ((1.0 - ringT) * 140).round(),
+                                      ),
+                                      width: 2.5,
+                                    ),
+                                  ),
+                                ),
+                              if (ringT > 0.15)
+                                Container(
+                                  width: 90 + (75 * ((ringT - 0.15) / 0.85)),
+                                  height: 90 + (75 * ((ringT - 0.15) / 0.85)),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: scheme.primary.withAlpha(
+                                      ((1.0 - ringT) * 45).round(),
+                                    ),
+                                  ),
+                                ),
+                              Transform.scale(
+                                scale: logoScale,
+                                child: Container(
+                                  width: 108,
+                                  height: 108,
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: scheme.surface,
+                                    borderRadius: BorderRadius.circular(28),
+                                    border: Border.all(
+                                      color: scheme.primary.withAlpha(110),
+                                      width: 1.5,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: scheme.primary.withAlpha(90),
+                                        blurRadius: 28,
+                                        spreadRadius: 2,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Image.asset(
+                                    'assets/app_icon.png',
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => Icon(
+                                      Icons.account_balance_wallet,
+                                      size: 52,
+                                      color: scheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Opacity(
+                          opacity: textT,
+                          child: Transform.translate(
+                            offset: Offset(0, 16 * (1 - textT)),
+                            child: Column(
+                              children: [
+                                const Text(
+                                  'PocketSplit',
+                                  style: TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Auto-Track • Smart Daily Pace • 1-Tap Split',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: scheme.primary.withAlpha(210),
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Subtle breathing theme-colored ambient glow behind the app canvas
+class AmbientGlowBackground extends StatefulWidget {
+  final Color primary;
+  final Color accent;
+  final Widget child;
+
+  const AmbientGlowBackground({
+    super.key,
+    required this.primary,
+    required this.accent,
+    required this.child,
+  });
+
+  @override
+  State<AmbientGlowBackground> createState() => _AmbientGlowBackgroundState();
+}
+
+class _AmbientGlowBackgroundState extends State<AmbientGlowBackground>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 7),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Stack(
+      children: [
+        if (isDark)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _ctrl,
+                builder: (context, _) {
+                  final drift = math.sin(_ctrl.value * math.pi);
+                  return Stack(
+                    children: [
+                      Positioned(
+                        top: -90 + (22 * drift),
+                        right: -70 + (18 * drift),
+                        child: Container(
+                          width: 260,
+                          height: 260,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: [
+                                widget.primary.withAlpha(36),
+                                widget.primary.withAlpha(0),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 40 - (20 * drift),
+                        left: -90 + (16 * drift),
+                        child: Container(
+                          width: 240,
+                          height: 240,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: [
+                                widget.accent.withAlpha(28),
+                                widget.accent.withAlpha(0),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        widget.child,
+      ],
+    );
+  }
+}
+
+/// Periodic diagonal metallic sheen sweeping across the gradient hero card
+class ShimmerSweepOverlay extends StatefulWidget {
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  const ShimmerSweepOverlay({
+    super.key,
+    required this.borderRadius,
+    required this.child,
+  });
+
+  @override
+  State<ShimmerSweepOverlay> createState() => _ShimmerSweepOverlayState();
+}
+
+class _ShimmerSweepOverlayState extends State<ShimmerSweepOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 4200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: widget.borderRadius,
+      child: Stack(
+        children: [
+          widget.child,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _ctrl,
+                builder: (context, _) {
+                  // Sweep during first 28% of cycle, rest quietly for the remaining 72%
+                  if (_ctrl.value > 0.28) return const SizedBox.shrink();
+                  final p = Curves.easeInOut.transform(_ctrl.value / 0.28);
+                  final x = -1.6 + (3.2 * p);
+                  return FractionalTranslation(
+                    translation: Offset(x, 0),
+                    child: Transform.rotate(
+                      angle: 0.32,
+                      child: Container(
+                        width: 90,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.white.withAlpha(0),
+                              Colors.white.withAlpha(36),
+                              Colors.white.withAlpha(0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Live pulsing sonar dot indicating Auto-Detect is actively listening
+class LiveRadarDot extends StatefulWidget {
+  final bool active;
+  final Color activeColor;
+
+  const LiveRadarDot({
+    super.key,
+    required this.active,
+    this.activeColor = Colors.tealAccent,
+  });
+
+  @override
+  State<LiveRadarDot> createState() => _LiveRadarDotState();
+}
+
+class _LiveRadarDotState extends State<LiveRadarDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+    if (widget.active) _ctrl.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveRadarDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !_ctrl.isAnimating) {
+      _ctrl.repeat();
+    } else if (!widget.active && _ctrl.isAnimating) {
+      _ctrl.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active) {
+      return const Icon(Icons.sensors_off, color: Colors.amber, size: 22);
+    }
+
+    return SizedBox(
+      width: 28,
+      height: 28,
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, __) {
+          final t = _ctrl.value;
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: 10 + (18 * t),
+                height: 10 + (18 * t),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: widget.activeColor.withAlpha(
+                    ((1.0 - t) * 120).round(),
+                  ),
+                ),
+              ),
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: widget.activeColor,
+                  boxShadow: [
+                    BoxShadow(
+                      color: widget.activeColor.withAlpha(140),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Directional horizontal slide + fade + micro-scale tab transition
+class DirectionalTabTransition extends StatelessWidget {
+  final int index;
+  final bool goingRight;
+  final Widget child;
+
+  const DirectionalTabTransition({
+    super.key,
+    required this.index,
+    required this.goingRight,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (widgetChild, animation) {
+        final isIncoming = widgetChild.key == ValueKey<int>(index);
+        final dir = goingRight ? 1.0 : -1.0;
+        final beginOffset = isIncoming
+            ? Offset(0.08 * dir, 0)
+            : Offset(-0.08 * dir, 0);
+
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: beginOffset,
+              end: Offset.zero,
+            ).animate(animation),
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1.0).animate(animation),
+              child: widgetChild,
+            ),
+          ),
+        );
+      },
+      child: KeyedSubtree(
+        key: ValueKey<int>(index),
+        child: child,
+      ),
+    );
+  }
+}
+
+class FloatingNavItem {
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+
+  const FloatingNavItem({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+  });
+}
+
+/// Sleek floating pill bottom navigation bar with bouncing active tabs
+class FloatingGlassNavBar extends StatelessWidget {
+  final int currentIndex;
+  final ValueChanged<int> onTap;
+  final List<FloatingNavItem> items;
+  final Color borderColor;
+  final double radius;
+
+  const FloatingGlassNavBar({
+    super.key,
+    required this.currentIndex,
+    required this.onTap,
+    required this.items,
+    required this.borderColor,
+    required this.radius,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final clampedRadius = math.max(12.0, math.min(radius + 8, 28.0));
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          height: 64,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(clampedRadius),
+            border: Border.all(color: borderColor, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withAlpha(95),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+              BoxShadow(
+                color: scheme.primary.withAlpha(28),
+                blurRadius: 16,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            children: List.generate(items.length, (i) {
+              final item = items[i];
+              final selected = i == currentIndex;
+              return Expanded(
+                child: BouncyTap(
+                  scaleFactor: 0.90,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onTap(i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? scheme.primary.withAlpha(42)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(clampedRadius - 6),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          AnimatedScale(
+                            scale: selected ? 1.15 : 0.96,
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOutBack,
+                            child: Icon(
+                              selected ? item.activeIcon : item.icon,
+                              size: 22,
+                              color: selected
+                                  ? scheme.primary
+                                  : Colors.grey.shade400,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 220),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: selected
+                                  ? scheme.primary
+                                  : Colors.grey.shade400,
+                            ),
+                            child: Text(item.label),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Subtle breathing glow ring around the Log Spend button
+class PulsingFabWrapper extends StatefulWidget {
+  final Color glowColor;
+  final double radius;
+  final Widget child;
+
+  const PulsingFabWrapper({
+    super.key,
+    required this.glowColor,
+    required this.radius,
+    required this.child,
+  });
+
+  @override
+  State<PulsingFabWrapper> createState() => _PulsingFabWrapperState();
+}
+
+class _PulsingFabWrapperState extends State<PulsingFabWrapper>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BouncyTap(
+      scaleFactor: 0.92,
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, child) {
+          final glow = Curves.easeInOut.transform(_ctrl.value);
+          return Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(widget.radius),
+              boxShadow: [
+                BoxShadow(
+                  color: widget.glowColor.withAlpha((65 + 75 * glow).round()),
+                  blurRadius: 12 + (10 * glow),
+                  spreadRadius: 1 + (2 * glow),
+                ),
+              ],
+            ),
+            child: child,
+          );
+        },
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class BurstEvent {
+  final int id;
+  final String label;
+  final Color color;
+  final IconData icon;
+
+  const BurstEvent({
+    required this.id,
+    required this.label,
+    required this.color,
+    required this.icon,
+  });
+}
+
+/// Non-blocking particle burst + floating pill shown when logging or settling
+class CelebrationBurstLayer extends StatefulWidget {
+  final BurstEvent? event;
+
+  const CelebrationBurstLayer({super.key, required this.event});
+
+  @override
+  State<CelebrationBurstLayer> createState() => _CelebrationBurstLayerState();
+}
+
+class _CelebrationBurstLayerState extends State<CelebrationBurstLayer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  BurstEvent? _active;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1150),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant CelebrationBurstLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.event != null && widget.event?.id != oldWidget.event?.id) {
+      _active = widget.event;
+      _ctrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, _) {
+          if (_active == null || _ctrl.value == 0 || _ctrl.value >= 1.0) {
+            return const SizedBox.shrink();
+          }
+          final t = _ctrl.value;
+          final badgeIn = Curves.easeOutBack.transform((t / 0.28).clamp(0.0, 1.0));
+          final fadeOut = t > 0.72 ? (1.0 - ((t - 0.72) / 0.28)) : 1.0;
+
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _ParticleBurstPainter(
+                    progress: t,
+                    color: _active!.color,
+                  ),
+                ),
+              ),
+              Opacity(
+                opacity: fadeOut.clamp(0.0, 1.0),
+                child: Transform.translate(
+                  offset: Offset(0, -18 - (46 * Curves.easeOutCubic.transform(t))),
+                  child: Transform.scale(
+                    scale: 0.7 + (0.3 * badgeIn),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surface,
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(
+                          color: _active!.color.withAlpha(200),
+                          width: 1.8,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _active!.color.withAlpha(110),
+                            blurRadius: 22,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_active!.icon, color: _active!.color, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            _active!.label,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ParticleBurstPainter extends CustomPainter {
+  final double progress;
+  final Color color;
+
+  _ParticleBurstPainter({required this.progress, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height * 0.46);
+    final eased = Curves.easeOutCubic.transform(progress);
+    final alpha = ((1.0 - progress) * 230).round().clamp(0, 255);
+
+    // Expanding shockwave ring
+    if (progress < 0.7) {
+      final ringT = progress / 0.7;
+      final ringPaint = Paint()
+        ..color = color.withAlpha(((1.0 - ringT) * 140).round())
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0 * (1.0 - ringT);
+      canvas.drawCircle(center, 18 + (105 * Curves.easeOut.transform(ringT)), ringPaint);
+    }
+
+    // 18 radial sparks
+    const int count = 18;
+    for (int i = 0; i < count; i++) {
+      final angle = (i / count) * 2 * math.pi + (i.isEven ? 0.1 : -0.05);
+      final speed = i % 3 == 0 ? 125.0 : (i % 2 == 0 ? 92.0 : 68.0);
+      final dist = 16 + (speed * eased);
+      final gravityY = 24 * progress * progress;
+      final pos = Offset(
+        center.dx + math.cos(angle) * dist,
+        center.dy + math.sin(angle) * dist + gravityY,
+      );
+      final dotRadius = (i % 2 == 0 ? 4.5 : 3.2) * (1.0 - (progress * 0.65));
+      final sparkColor = i % 3 == 0
+          ? Colors.white.withAlpha(alpha)
+          : color.withAlpha(alpha);
+      canvas.drawCircle(pos, dotRadius, Paint()..color = sparkColor);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ParticleBurstPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
+}
