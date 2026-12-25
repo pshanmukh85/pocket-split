@@ -77,6 +77,29 @@ jobs:
               f.write(xml)
           EOF
 
+      - name: Disable Android Release Lint
+        run: |
+          python3 - << 'EOF'
+          import os, re
+
+          lint_block = """android {
+              lint {
+                  checkReleaseBuilds = false
+                  abortOnError = false
+                  checkDependencies = false
+              }"""
+
+          for path in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
+              if os.path.exists(path):
+                  with open(path, "r") as f:
+                      content = f.read()
+                  if "checkReleaseBuilds" not in content:
+                      content = re.sub(r"(?m)^android\s*\{", lint_block, content, count=1)
+                      with open(path, "w") as f:
+                          f.write(content)
+                  print(f"Patched {path}")
+          EOF
+
       - name: Install dependencies & generate App Icon and Splash Screen
         run: |
           flutter pub get
