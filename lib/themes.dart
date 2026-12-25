@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PocketThemeStyle extends ThemeExtension<PocketThemeStyle> {
@@ -190,6 +191,7 @@ class ThemeController extends ChangeNotifier {
   }
 
   Future<void> selectPreset(String id) async {
+    HapticFeedback.selectionClick();
     presetId = id;
     notifyListeners();
     await _persist();
@@ -201,6 +203,7 @@ class ThemeController extends ChangeNotifier {
     String? surface,
     double? radius,
   }) async {
+    HapticFeedback.selectionClick();
     presetId = 'custom';
     if (primary != null) customPrimary = primary;
     if (accent != null) customAccent = accent;
@@ -325,6 +328,9 @@ class ThemeStudioSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onSurfaceMuted =
+        Theme.of(context).colorScheme.onSurface.withAlpha(155);
+
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -343,35 +349,42 @@ class ThemeStudioSheet extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   'Pick a character/game preset or build your own below.',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade400),
+                  style: TextStyle(fontSize: 13, color: onSurfaceMuted),
                 ),
                 const SizedBox(height: 14),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    ...kThemePresets.map((p) {
-                      final selected = controller.presetId == p.id;
-                      return _PresetTile(
-                        name: p.name,
-                        subtitle: p.subtitle,
-                        primary: p.primary,
-                        accent: p.accent,
-                        icon: p.icon,
-                        selected: selected,
-                        onTap: () => controller.selectPreset(p.id),
-                      );
-                    }),
-                    _PresetTile(
-                      name: 'Custom',
-                      subtitle: 'Build Your Own',
-                      primary: controller.customPrimary,
-                      accent: controller.customAccent,
-                      icon: Icons.palette,
-                      selected: isCustom,
-                      onTap: () => controller.selectPreset('custom'),
-                    ),
-                  ],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final tileWidth = (constraints.maxWidth - 10) / 2;
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        ...kThemePresets.map((p) {
+                          final selected = controller.presetId == p.id;
+                          return _PresetTile(
+                            width: tileWidth,
+                            name: p.name,
+                            subtitle: p.subtitle,
+                            primary: p.primary,
+                            accent: p.accent,
+                            icon: p.icon,
+                            selected: selected,
+                            onTap: () => controller.selectPreset(p.id),
+                          );
+                        }),
+                        _PresetTile(
+                          width: tileWidth,
+                          name: 'Custom',
+                          subtitle: 'Build Your Own',
+                          primary: controller.customPrimary,
+                          accent: controller.customAccent,
+                          icon: Icons.palette,
+                          selected: isCustom,
+                          onTap: () => controller.selectPreset('custom'),
+                        ),
+                      ],
+                    );
+                  },
                 ),
                 if (isCustom) ...[
                   const Divider(height: 28),
@@ -461,6 +474,7 @@ class ThemeStudioSheet extends StatelessWidget {
 }
 
 class _PresetTile extends StatelessWidget {
+  final double width;
   final String name;
   final String subtitle;
   final Color primary;
@@ -470,6 +484,7 @@ class _PresetTile extends StatelessWidget {
   final VoidCallback onTap;
 
   const _PresetTile({
+    required this.width,
     required this.name,
     required this.subtitle,
     required this.primary,
@@ -481,19 +496,21 @@ class _PresetTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: 158,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        width: width,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
           gradient: LinearGradient(
-            colors: [primary.withAlpha(40), accent.withAlpha(30)],
+            colors: [primary.withAlpha(42), accent.withAlpha(30)],
           ),
           border: Border.all(
-            color: selected ? primary : Colors.white.withAlpha(28),
+            color: selected ? primary : onSurface.withAlpha(32),
             width: selected ? 2 : 1,
           ),
         ),
@@ -520,7 +537,9 @@ class _PresetTile extends StatelessWidget {
             ),
             Text(
               subtitle,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: onSurface.withAlpha(155)),
             ),
           ],
         ),
@@ -537,6 +556,7 @@ class _SwatchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
     return Wrap(
       spacing: 10,
       runSpacing: 10,
@@ -551,7 +571,7 @@ class _SwatchRow extends StatelessWidget {
               color: color,
               shape: BoxShape.circle,
               border: Border.all(
-                color: isSelected ? Colors.white : Colors.transparent,
+                color: isSelected ? onSurface : Colors.transparent,
                 width: 2.5,
               ),
             ),
