@@ -1087,7 +1087,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Boosts only this month's budget (+₹${_thisMonthExtraTotal.toStringAsFixed(0)}). Your base ₹${_monthlyBudget.toStringAsFixed(0)} budget resets automatically next month.',
+                    "Boosts only this month's budget (+₹${_thisMonthExtraTotal.toStringAsFixed(0)}). Your base ₹${_monthlyBudget.toStringAsFixed(0)} budget resets automatically next month.",
                     style: TextStyle(fontSize: 12, color: muted),
                   ),
                   const SizedBox(height: 14),
@@ -1162,7 +1162,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       setSheetState(() {});
                     },
                     icon: const Icon(Icons.add_circle_outline),
-                    label: const Text('Add to This Month's Budget'),
+                    label: const Text("Add to This Month's Budget"),
                   ),
                   if (monthFunds.isNotEmpty) ...[
                     const Divider(height: 26),
