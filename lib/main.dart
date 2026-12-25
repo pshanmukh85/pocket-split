@@ -151,6 +151,17 @@ const List<QuickTemplate> kQuickTemplates = [
   ),
 ];
 
+Map<String, String> buildSupabaseHeaders(String key) {
+  final clean = key.trim();
+  return {
+    'apikey': clean,
+    if (!clean.startsWith('sb_publishable_'))
+      'Authorization': 'Bearer $clean',
+    'Content-Type': 'application/json',
+    'Prefer': 'resolution=merge-duplicates',
+  };
+}
+
 IconData categoryIcon(String cat) {
   switch (cat) {
     case 'Food':
@@ -469,12 +480,7 @@ void paymentNotificationCallback(NotificationEvent evt) async {
     try {
       await http.post(
         Uri.parse('$supaUrl/rest/v1/expenses'),
-        headers: {
-          'apikey': supaKey,
-          'Authorization': 'Bearer $supaKey',
-          'Content-Type': 'application/json',
-          'Prefer': 'resolution=merge-duplicates',
-        },
+        headers: buildSupabaseHeaders(supaKey),
         body: jsonEncode(expense.toSupabaseJson()),
       );
     } catch (_) {}
@@ -661,11 +667,13 @@ class SavingsGoal {
 
 class DonutChartPainter extends CustomPainter {
   final Map<String, double> totals;
+  final Color trackColor;
   final double progress;
   final double strokeWidth;
 
   DonutChartPainter({
     required this.totals,
+    required this.trackColor,
     this.progress = 1.0,
     this.strokeWidth = 26,
   });
@@ -677,7 +685,7 @@ class DonutChartPainter extends CustomPainter {
     final rect = Rect.fromCircle(center: center, radius: radius);
 
     final trackPaint = Paint()
-      ..color = Colors.white.withAlpha(24)
+      ..color = trackColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth;
     canvas.drawCircle(center, radius, trackPaint);
@@ -712,7 +720,9 @@ class DonutChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant DonutChartPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.totals != totals;
+      oldDelegate.progress != progress ||
+      oldDelegate.totals != totals ||
+      oldDelegate.trackColor != trackColor;
 }
 
 class HomeScreen extends StatefulWidget {
@@ -1000,12 +1010,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Map<String, String> get _supaHeaders => {
-        'apikey': _supabaseKey,
-        'Authorization': 'Bearer $_supabaseKey',
-        'Content-Type': 'application/json',
-        'Prefer': 'resolution=merge-duplicates',
-      };
+  Map<String, String> get _supaHeaders => buildSupabaseHeaders(_supabaseKey);
 
   Future<void> _syncUpsert(Expense e) async {
     if (!_hasSupabase) return;
@@ -1346,69 +1351,72 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: Transform.scale(scale: 0.85 + (0.15 * curved), child: child),
         );
       },
-      pageBuilder: (ctx, _, __) => AlertDialog(
-        title: Column(
-          children: [
-            Text(
-              'Scan to Pay ₹${amount.toStringAsFixed(0)}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold),
+      pageBuilder: (ctx, _, __) {
+        final muted = Theme.of(ctx).colorScheme.onSurface.withAlpha(155);
+        return AlertDialog(
+          title: Column(
+            children: [
+              Text(
+                'Scan to Pay ₹${amount.toStringAsFixed(0)}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$friend • $note',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: muted),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: QrImageView(
+                  data: upiUri.toString(),
+                  version: QrVersions.auto,
+                  size: 220,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SelectableText(
+                upiId,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(ctx).colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Works with Navi, GPay, PhonePe & Paytm',
+                style: TextStyle(fontSize: 11, color: muted),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
             ),
-            const SizedBox(height: 4),
-            Text(
-              '$friend • $note',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade400),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _markAllPaidForFriend(friend);
+              },
+              icon: const Icon(Icons.check, size: 18),
+              label: const Text('Mark Paid'),
             ),
           ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: QrImageView(
-                data: upiUri.toString(),
-                version: QrVersions.auto,
-                size: 220,
-                backgroundColor: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 12),
-            SelectableText(
-              upiId,
-              style: TextStyle(
-                fontSize: 13,
-                color: Theme.of(ctx).colorScheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Works with Navi, GPay, PhonePe & Paytm',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-          FilledButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _markAllPaidForFriend(friend);
-            },
-            icon: const Icon(Icons.check, size: 18),
-            label: const Text('Mark Paid'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1769,6 +1777,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           accent: scheme.secondary,
           child: Scaffold(
             backgroundColor: Colors.transparent,
+            extendBody: true,
             appBar: AppBar(
               backgroundColor: Colors.transparent,
               title: Row(
@@ -2069,6 +2078,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildDashboard(PocketThemeStyle style) {
+    final muted = Theme.of(context).colorScheme.onSurface.withAlpha(155);
     final query = _searchQuery.trim().toLowerCase();
     final filtered = _expenses.where((e) {
       final matchesMode = _modeFilter == 'All' ||
@@ -2088,7 +2098,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 112),
       children: [
         _buildHeroCard(style),
         const SizedBox(height: 10),
@@ -2202,7 +2212,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             Text(
               'Tap to edit / split',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+              style: TextStyle(fontSize: 12, color: muted),
             ),
           ],
         ),
@@ -2216,7 +2226,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ? 'No expenses yet.\nTap a quick chip above or "Log Spend" for Cash & missed UPI.'
                     : 'No transactions match your current filter.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade400),
+                style: TextStyle(color: muted),
               ),
             ),
           )
@@ -2317,6 +2327,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildChartsTab(PocketThemeStyle style) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final muted = onSurface.withAlpha(155);
+    final trackColor = onSurface.withAlpha(24);
+    final primary = Theme.of(context).colorScheme.primary;
+
     final allMonthExpenses = _expenses
         .where(
           (e) =>
@@ -2357,10 +2372,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final maxWeek = weeklyTotals.reduce(math.max);
     final monthLabel =
         '${kMonthNames[_chartMonth.month - 1]} ${_chartMonth.year}';
-    final primary = Theme.of(context).colorScheme.primary;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
       children: [
         Card(
           child: Padding(
@@ -2388,10 +2402,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                       Text(
                         'Daily ₹${dailyMonthTotal.toStringAsFixed(0)}  •  Fixed ₹${fixedMonthTotal.toStringAsFixed(0)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey.shade400,
-                        ),
+                        style: TextStyle(fontSize: 12, color: muted),
                       ),
                     ],
                   ),
@@ -2460,7 +2471,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Center(
                 child: Text(
                   'No $_chartScope expenses logged for $monthLabel.',
-                  style: TextStyle(color: Colors.grey.shade400),
+                  style: TextStyle(color: muted),
                 ),
               ),
             ),
@@ -2497,6 +2508,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             size: const Size(190, 190),
                             painter: DonutChartPainter(
                               totals: byCategory,
+                              trackColor: trackColor,
                               progress: progress,
                             ),
                           ),
@@ -2516,10 +2528,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     : (_chartScope == 'Daily'
                                         ? 'Daily Spend'
                                         : 'Total Spent'),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade400,
-                                ),
+                                style: TextStyle(fontSize: 12, color: muted),
                               ),
                             ],
                           ),
@@ -2568,7 +2577,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             builder: (_, val, __) => LinearProgressIndicator(
                               value: val,
                               color: color,
-                              backgroundColor: Colors.white.withAlpha(20),
+                              backgroundColor: trackColor,
                               minHeight: 7,
                               borderRadius: BorderRadius.circular(6),
                             ),
@@ -2615,7 +2624,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               builder: (_, v, __) => LinearProgressIndicator(
                                 value: v,
                                 color: paymentModeColor(mode),
-                                backgroundColor: Colors.white.withAlpha(20),
+                                backgroundColor: trackColor,
                                 minHeight: 8,
                                 borderRadius: BorderRadius.circular(6),
                               ),
@@ -2671,7 +2680,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 val > 0 ? '₹${val.toStringAsFixed(0)}' : '',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: Colors.grey.shade300,
+                                  color: onSurface.withAlpha(200),
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -2681,7 +2690,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 decoration: BoxDecoration(
                                   color: val > 0
                                       ? primary.withAlpha(215)
-                                      : Colors.white.withAlpha(25),
+                                      : trackColor,
                                   borderRadius: BorderRadius.circular(
                                     math.min(style.cardRadius, 10),
                                   ),
@@ -2690,10 +2699,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               const SizedBox(height: 6),
                               Text(
                                 'Wk ${i + 1}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade400,
-                                ),
+                                style: TextStyle(fontSize: 12, color: muted),
                               ),
                             ],
                           );
@@ -2754,10 +2760,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               )
                             : Text(
                                 'Tap Analyze for a 3-point Gemini breakdown focused on your daily spending leaks (with SIPs & fixed bills kept separate).',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade400,
-                                ),
+                                style: TextStyle(fontSize: 12, color: muted),
                               )),
                   ),
                 ],
@@ -2794,7 +2797,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 if (_goals.isEmpty)
                   Text(
                     'Track personal targets (headphones, trips, exam fees) and stash ₹100/₹500 at a time.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+                    style: TextStyle(fontSize: 12, color: muted),
                   )
                 else
                   ..._goals.map((g) {
@@ -2833,6 +2836,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             builder: (_, v, __) => LinearProgressIndicator(
                               value: v,
                               minHeight: 8,
+                              backgroundColor: trackColor,
                               borderRadius: BorderRadius.circular(8),
                             ),
                           ),
@@ -2869,6 +2873,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildSplitsTab(PocketThemeStyle style) {
+    final muted = Theme.of(context).colorScheme.onSurface.withAlpha(155);
     final splits = _expenses.where((e) => e.splitWith.isNotEmpty).toList();
     double totalOwed = 0;
     final Map<String, double> owedByFriend = {};
@@ -2887,7 +2892,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final primary = Theme.of(context).colorScheme.primary;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
       children: [
         Card(
           child: Padding(
@@ -2915,7 +2920,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   _userUpiId.isEmpty
                       ? 'Tip: Add your UPI ID in Settings for instant QR & 1-tap settle links.'
                       : 'UPI Settle ID: $_userUpiId',
-                  style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
+                  style: TextStyle(color: muted, fontSize: 12),
                 ),
               ],
             ),
@@ -2965,10 +2970,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     const SizedBox(height: 4),
                     Text(
                       note,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey.shade400,
-                      ),
+                      style: TextStyle(fontSize: 12, color: muted),
                     ),
                     const SizedBox(height: 10),
                     Wrap(
@@ -3046,7 +3048,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Text(
                 'No shared expenses yet.\nTap any expense on the first tab to split it with friends.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade400),
+                style: TextStyle(color: muted),
               ),
             ),
           )
@@ -3102,7 +3104,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildSettingsTab(PocketThemeStyle style) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
       children: [
         BouncyTap(
           scaleFactor: 0.97,
@@ -3184,7 +3186,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           controller: _supaKeyCtrl,
           obscureText: true,
           decoration: const InputDecoration(
-            labelText: 'Supabase Anon Key (optional cloud sync)',
+            labelText: 'Supabase Anon / Publishable Key (optional)',
             border: OutlineInputBorder(),
           ),
         ),
@@ -3303,7 +3305,11 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
     final e = widget.initial;
     _merchantCtrl = TextEditingController(text: e?.merchant ?? '');
     _amountCtrl = TextEditingController(
-      text: e == null ? '' : e.amount.toStringAsFixed(0),
+      text: e == null
+          ? ''
+          : (e.amount % 1 == 0
+              ? e.amount.toStringAsFixed(0)
+              : e.amount.toStringAsFixed(2)),
     );
     _liveAmount = e?.amount ?? 0;
     _amountCtrl.addListener(_onAmountChanged);
@@ -3540,6 +3546,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
     final isEdit = widget.initial != null;
     final accent =
         _isFixed ? const Color(0xFFB388FF) : categoryColor(_category);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -3559,7 +3566,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
                 height: 4,
                 margin: const EdgeInsets.only(bottom: 12),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade600,
+                  color: onSurface.withAlpha(70),
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
@@ -3659,7 +3666,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
                 border: Border.all(
                   color: _isFixed
                       ? const Color(0xFFB388FF).withAlpha(140)
-                      : Colors.white.withAlpha(24),
+                      : onSurface.withAlpha(32),
                 ),
                 color: _isFixed
                     ? const Color(0xFFB388FF).withAlpha(22)
@@ -3758,4 +3765,119 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
                     ? 'e.g. Jio Fiber, Mutual Fund SIP, Hostel Fee'
                     : (_paymentMode == 'Cash'
                         ? 'e.g. Auto fare, Chai, Canteen, Laundry'
-                        : 'e.g. Missed
+                        : 'e.g. Missed Navi UPI, Mess Bill, Zomato'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [
+                BouncyTap(
+                  scaleFactor: 0.92,
+                  child: ChoiceChip(
+                    label: const Text('Today'),
+                    selected: _isSameDay(_selectedDate, now),
+                    onSelected: (_) => setState(() => _selectedDate = now),
+                  ),
+                ),
+                BouncyTap(
+                  scaleFactor: 0.92,
+                  child: ChoiceChip(
+                    label: const Text('Yesterday'),
+                    selected: _isSameDay(_selectedDate, yesterday),
+                    onSelected: (_) =>
+                        setState(() => _selectedDate = yesterday),
+                  ),
+                ),
+                BouncyTap(
+                  scaleFactor: 0.92,
+                  child: ActionChip(
+                    avatar: const Icon(Icons.calendar_today, size: 15),
+                    label: Text(
+                      '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
+                    ),
+                    onPressed: _pickCustomDate,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _friendsCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Split with Friends (optional)',
+                hintText: 'Comma-separated: Ravi, Kiran',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const Divider(height: 24),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              child: _paymentMode != 'Cash'
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: TextField(
+                        controller: _smsCtrl,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          labelText: 'Paste Missed UPI / Bank SMS (optional)',
+                          hintText: 'Auto-fills amount, merchant & category',
+                          border: const OutlineInputBorder(),
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.auto_awesome),
+                            tooltip: 'Auto-extract',
+                            onPressed: _loadingAi
+                                ? null
+                                : () => _parseWithGemini(sms: _smsCtrl.text),
+                          ),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: BouncyTap(
+                    child: OutlinedButton.icon(
+                      onPressed: _loadingAi
+                          ? null
+                          : () => _pickReceipt(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt, size: 18),
+                      label: const Text('Scan Bill'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: BouncyTap(
+                    child: OutlinedButton.icon(
+                      onPressed: _loadingAi
+                          ? null
+                          : () => _pickReceipt(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library, size: 18),
+                      label: const Text('Upload Bill'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_loadingAi) ...[
+              const SizedBox(height: 10),
+              const LinearProgressIndicator(),
+            ],
+            const SizedBox(height: 14),
+            BouncyTap(
+              child: FilledButton(
+                onPressed: _submit,
+                child: Text(isEdit ? 'Save Changes' : 'Save Expense'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
