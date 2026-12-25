@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-/// Tactile press-squish & spring-bounce wrapper that never blocks taps or swipes
+/// Tactile press-in / spring-back micro-interaction wrapper
 class BouncyTap extends StatefulWidget {
   final Widget child;
   final double scaleFactor;
@@ -27,8 +27,8 @@ class _BouncyTapState extends State<BouncyTap>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 95),
-      reverseDuration: const Duration(milliseconds: 220),
+      duration: const Duration(milliseconds: 90),
+      reverseDuration: const Duration(milliseconds: 160),
     );
     _scale = Tween<double>(begin: 1.0, end: widget.scaleFactor).animate(
       CurvedAnimation(
@@ -143,107 +143,108 @@ class _AnimatedSplashOverlayState extends State<AnimatedSplashOverlay>
                 opacity: (1.0 - exitT).clamp(0.0, 1.0),
                 child: Transform.scale(
                   scale: 1.0 + (0.08 * exitT),
-                  child: Container(
+                  child: Material(
                     color: bg,
-                    alignment: Alignment.center,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 190,
-                          height: 190,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              if (ringT > 0)
-                                Container(
-                                  width: 105 + (85 * ringT),
-                                  height: 105 + (85 * ringT),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: scheme.primary.withAlpha(
-                                        ((1.0 - ringT) * 140).round(),
-                                      ),
-                                      width: 2.5,
-                                    ),
-                                  ),
-                                ),
-                              if (ringT > 0.15)
-                                Container(
-                                  width: 90 + (75 * ((ringT - 0.15) / 0.85)),
-                                  height: 90 + (75 * ((ringT - 0.15) / 0.85)),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: scheme.primary.withAlpha(
-                                      ((1.0 - ringT) * 45).round(),
-                                    ),
-                                  ),
-                                ),
-                              Transform.scale(
-                                scale: logoScale,
-                                child: Container(
-                                  width: 108,
-                                  height: 108,
-                                  padding: const EdgeInsets.all(14),
-                                  decoration: BoxDecoration(
-                                    color: scheme.surface,
-                                    borderRadius: BorderRadius.circular(28),
-                                    border: Border.all(
-                                      color: scheme.primary.withAlpha(110),
-                                      width: 1.5,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: scheme.primary.withAlpha(90),
-                                        blurRadius: 28,
-                                        spreadRadius: 2,
-                                      ),
-                                    ],
-                                  ),
-                                  child: Image.asset(
-                                    'assets/app_icon.png',
-                                    fit: BoxFit.contain,
-                                    errorBuilder: (_, __, ___) => Icon(
-                                      Icons.account_balance_wallet,
-                                      size: 52,
-                                      color: scheme.primary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Opacity(
-                          opacity: textT,
-                          child: Transform.translate(
-                            offset: Offset(0, 16 * (1 - textT)),
-                            child: Column(
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 190,
+                            height: 190,
+                            child: Stack(
+                              alignment: Alignment.center,
                               children: [
-                                const Text(
-                                  'PocketSplit',
-                                  style: TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.4,
+                                if (ringT > 0)
+                                  Container(
+                                    width: 105 + (85 * ringT),
+                                    height: 105 + (85 * ringT),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: scheme.primary.withAlpha(
+                                          ((1.0 - ringT) * 140).round(),
+                                        ),
+                                        width: 2.5,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Auto-Track • Smart Daily Pace • 1-Tap Split',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: scheme.primary.withAlpha(210),
-                                    fontWeight: FontWeight.w500,
+                                if (ringT > 0.15)
+                                  Container(
+                                    width: 90 + (75 * ((ringT - 0.15) / 0.85)),
+                                    height: 90 + (75 * ((ringT - 0.15) / 0.85)),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: scheme.primary.withAlpha(
+                                        ((1.0 - ringT) * 45).round(),
+                                      ),
+                                    ),
+                                  ),
+                                Transform.scale(
+                                  scale: logoScale,
+                                  child: Container(
+                                    width: 108,
+                                    height: 108,
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: scheme.surface,
+                                      borderRadius: BorderRadius.circular(28),
+                                      border: Border.all(
+                                        color: scheme.primary.withAlpha(110),
+                                        width: 1.5,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: scheme.primary.withAlpha(90),
+                                          blurRadius: 28,
+                                          spreadRadius: 2,
+                                        ),
+                                      ],
+                                    ),
+                                    child: Image.asset(
+                                      'assets/app_icon.png',
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) => Icon(
+                                        Icons.account_balance_wallet,
+                                        size: 52,
+                                        color: scheme.primary,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          Opacity(
+                            opacity: textT,
+                            child: Transform.translate(
+                              offset: Offset(0, 16 * (1 - textT)),
+                              child: Column(
+                                children: [
+                                  const Text(
+                                    'PocketSplit',
+                                    style: TextStyle(
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Auto-Track • Smart Daily Pace • 1-Tap Split',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: scheme.primary.withAlpha(210),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -256,7 +257,7 @@ class _AnimatedSplashOverlayState extends State<AnimatedSplashOverlay>
   }
 }
 
-/// Subtle breathing theme-colored ambient glow behind the app canvas
+/// Theme-reactive canvas with subtle breathing ambient glow orbs in dark themes
 class AmbientGlowBackground extends StatefulWidget {
   final Color primary;
   final Color accent;
@@ -295,64 +296,71 @@ class _AmbientGlowBackgroundState extends State<AmbientGlowBackground>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Stack(
-      children: [
-        if (isDark)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _ctrl,
-                builder: (context, _) {
-                  final drift = math.sin(_ctrl.value * math.pi);
-                  return Stack(
-                    children: [
-                      Positioned(
-                        top: -90 + (22 * drift),
-                        right: -70 + (18 * drift),
-                        child: Container(
-                          width: 260,
-                          height: 260,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: RadialGradient(
-                              colors: [
-                                widget.primary.withAlpha(36),
-                                widget.primary.withAlpha(0),
-                              ],
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOutCubic,
+      color: bg,
+      child: Stack(
+        children: [
+          if (isDark)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _ctrl,
+                  builder: (context, _) {
+                    final drift = math.sin(_ctrl.value * math.pi);
+                    return Stack(
+                      children: [
+                        Positioned(
+                          top: -90 + (22 * drift),
+                          right: -70 + (18 * drift),
+                          child: Container(
+                            width: 260,
+                            height: 260,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [
+                                  widget.primary.withAlpha(36),
+                                  widget.primary.withAlpha(0),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Positioned(
-                        bottom: 40 - (20 * drift),
-                        left: -90 + (16 * drift),
-                        child: Container(
-                          width: 240,
-                          height: 240,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: RadialGradient(
-                              colors: [
-                                widget.accent.withAlpha(28),
-                                widget.accent.withAlpha(0),
-                              ],
+                        Positioned(
+                          bottom: 40 - (20 * drift),
+                          left: -90 + (16 * drift),
+                          child: Container(
+                            width: 240,
+                            height: 240,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [
+                                  widget.accent.withAlpha(28),
+                                  widget.accent.withAlpha(0),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        widget.child,
-      ],
+          widget.child,
+        ],
+      ),
     );
   }
 }
 
-/// Periodic diagonal metallic sheen sweeping across the gradient hero card
+/// Periodic crisp diagonal metallic sheen sweeping across the gradient hero card
 class ShimmerSweepOverlay extends StatefulWidget {
   final BorderRadius borderRadius;
   final Widget child;
@@ -398,23 +406,28 @@ class _ShimmerSweepOverlayState extends State<ShimmerSweepOverlay>
               child: AnimatedBuilder(
                 animation: _ctrl,
                 builder: (context, _) {
-                  // Sweep during first 28% of cycle, rest quietly for the remaining 72%
                   if (_ctrl.value > 0.28) return const SizedBox.shrink();
                   final p = Curves.easeInOut.transform(_ctrl.value / 0.28);
-                  final x = -1.6 + (3.2 * p);
+                  final x = -1.2 + (2.4 * p);
                   return FractionalTranslation(
                     translation: Offset(x, 0),
-                    child: Transform.rotate(
-                      angle: 0.32,
-                      child: Container(
-                        width: 90,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withAlpha(0),
-                              Colors.white.withAlpha(36),
-                              Colors.white.withAlpha(0),
-                            ],
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: Transform.rotate(
+                        angle: 0.32,
+                        child: SizedBox(
+                          width: 85,
+                          height: double.infinity,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Colors.white.withAlpha(0),
+                                  Colors.white.withAlpha(42),
+                                  Colors.white.withAlpha(0),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -603,6 +616,7 @@ class FloatingGlassNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final inactiveColor = scheme.onSurface.withAlpha(155);
     final clampedRadius = math.max(12.0, math.min(radius + 8, 28.0));
 
     return SafeArea(
@@ -619,7 +633,7 @@ class FloatingGlassNavBar extends StatelessWidget {
             border: Border.all(color: borderColor, width: 1.2),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withAlpha(95),
+                color: Colors.black.withAlpha(75),
                 blurRadius: 18,
                 offset: const Offset(0, 8),
               ),
@@ -659,9 +673,7 @@ class FloatingGlassNavBar extends StatelessWidget {
                             child: Icon(
                               selected ? item.activeIcon : item.icon,
                               size: 22,
-                              color: selected
-                                  ? scheme.primary
-                                  : Colors.grey.shade400,
+                              color: selected ? scheme.primary : inactiveColor,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -672,9 +684,7 @@ class FloatingGlassNavBar extends StatelessWidget {
                               fontWeight: selected
                                   ? FontWeight.w700
                                   : FontWeight.w500,
-                              color: selected
-                                  ? scheme.primary
-                                  : Colors.grey.shade400,
+                              color: selected ? scheme.primary : inactiveColor,
                             ),
                             child: Text(item.label),
                           ),
@@ -819,7 +829,8 @@ class _CelebrationBurstLayerState extends State<CelebrationBurstLayer>
             return const SizedBox.shrink();
           }
           final t = _ctrl.value;
-          final badgeIn = Curves.easeOutBack.transform((t / 0.28).clamp(0.0, 1.0));
+          final badgeIn =
+              Curves.easeOutBack.transform((t / 0.28).clamp(0.0, 1.0));
           final fadeOut = t > 0.72 ? (1.0 - ((t - 0.72) / 0.28)) : 1.0;
 
           return Stack(
@@ -836,42 +847,46 @@ class _CelebrationBurstLayerState extends State<CelebrationBurstLayer>
               Opacity(
                 opacity: fadeOut.clamp(0.0, 1.0),
                 child: Transform.translate(
-                  offset: Offset(0, -18 - (46 * Curves.easeOutCubic.transform(t))),
+                  offset:
+                      Offset(0, -18 - (46 * Curves.easeOutCubic.transform(t))),
                   child: Transform.scale(
                     scale: 0.7 + (0.3 * badgeIn),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        borderRadius: BorderRadius.circular(30),
-                        border: Border.all(
-                          color: _active!.color.withAlpha(200),
-                          width: 1.8,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 11,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: _active!.color.withAlpha(110),
-                            blurRadius: 22,
-                            spreadRadius: 2,
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surface,
+                          borderRadius: BorderRadius.circular(30),
+                          border: Border.all(
+                            color: _active!.color.withAlpha(200),
+                            width: 1.8,
                           ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(_active!.icon, color: _active!.color, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            _active!.label,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
+                          boxShadow: [
+                            BoxShadow(
+                              color: _active!.color.withAlpha(110),
+                              blurRadius: 22,
+                              spreadRadius: 2,
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(_active!.icon, color: _active!.color, size: 20),
+                            const SizedBox(width: 8),
+                            Text(
+                              _active!.label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -897,17 +912,19 @@ class _ParticleBurstPainter extends CustomPainter {
     final eased = Curves.easeOutCubic.transform(progress);
     final alpha = ((1.0 - progress) * 230).round().clamp(0, 255);
 
-    // Expanding shockwave ring
     if (progress < 0.7) {
       final ringT = progress / 0.7;
       final ringPaint = Paint()
         ..color = color.withAlpha(((1.0 - ringT) * 140).round())
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3.0 * (1.0 - ringT);
-      canvas.drawCircle(center, 18 + (105 * Curves.easeOut.transform(ringT)), ringPaint);
+      canvas.drawCircle(
+        center,
+        18 + (105 * Curves.easeOut.transform(ringT)),
+        ringPaint,
+      );
     }
 
-    // 18 radial sparks
     const int count = 18;
     for (int i = 0; i < count; i++) {
       final angle = (i / count) * 2 * math.pi + (i.isEven ? 0.1 : -0.05);
