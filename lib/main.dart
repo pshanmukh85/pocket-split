@@ -13,6 +13,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'animations.dart';
 import 'themes.dart';
 
 const String kPaymentPortName = 'pocketsplit_payment_port';
@@ -22,6 +23,7 @@ const List<String> kCategories = [
   'Hostel & Bills',
   'Travel',
   'Shopping',
+  'Investments & SIP',
   'Other',
 ];
 
@@ -67,6 +69,30 @@ const List<String> kPaymentPackageHints = [
   'kotak',
   'yono',
   'bank',
+  'groww',
+];
+
+const List<FloatingNavItem> kNavItems = [
+  FloatingNavItem(
+    icon: Icons.account_balance_wallet_outlined,
+    activeIcon: Icons.account_balance_wallet,
+    label: 'Expenses',
+  ),
+  FloatingNavItem(
+    icon: Icons.pie_chart_outline,
+    activeIcon: Icons.pie_chart,
+    label: 'Charts',
+  ),
+  FloatingNavItem(
+    icon: Icons.group_outlined,
+    activeIcon: Icons.group,
+    label: 'Splits',
+  ),
+  FloatingNavItem(
+    icon: Icons.settings_outlined,
+    activeIcon: Icons.settings,
+    label: 'Settings',
+  ),
 ];
 
 class QuickTemplate {
@@ -75,6 +101,7 @@ class QuickTemplate {
   final double amount;
   final String category;
   final String paymentMode;
+  final bool isFixed;
 
   const QuickTemplate({
     required this.label,
@@ -82,6 +109,7 @@ class QuickTemplate {
     required this.amount,
     required this.category,
     required this.paymentMode,
+    this.isFixed = false,
   });
 }
 
@@ -133,6 +161,8 @@ IconData categoryIcon(String cat) {
       return Icons.directions_bus;
     case 'Shopping':
       return Icons.shopping_bag;
+    case 'Investments & SIP':
+      return Icons.trending_up;
     default:
       return Icons.receipt_long;
   }
@@ -148,6 +178,8 @@ Color categoryColor(String cat) {
       return const Color(0xFFAB47BC);
     case 'Shopping':
       return const Color(0xFFFFCA28);
+    case 'Investments & SIP':
+      return const Color(0xFF00E676);
     default:
       return const Color(0xFF26A69A);
   }
@@ -175,8 +207,29 @@ Color paymentModeColor(String mode) {
   }
 }
 
+bool isFixedPaymentText(String text) {
+  final t = text.toLowerCase();
+  return RegExp(
+    r'autopay|auto-pay|auto pay|e-mandate|emandate|mandate|nach|\becs\b|'
+    r'\bsip\b|mutual fund|\bmf\b|groww|iccl|bse star|kuvera|zerodha|coin |'
+    r'jiofiber|jio fiber|jio postpaid|postpaid|broadband|fibernet|xstream|internet bill|'
+    r'hostel fee|mess fee|\brent\b|electricity bill|\bemi\b|'
+    r'netflix|spotify|youtube premium|amazon prime|icloud|google one|subscription',
+  ).hasMatch(t);
+}
+
 String guessCategory(String text) {
   final t = text.toLowerCase();
+  if (RegExp(
+    r'\bsip\b|mutual fund|\bmf\b|groww|iccl|bse star|zerodha|kuvera|nifty|etf|stock|nse|bse',
+  ).hasMatch(t)) {
+    return 'Investments & SIP';
+  }
+  if (RegExp(
+    r'hostel|rent|jio|airtel|vi |bsnl|wifi|broadband|fiber|postpaid|recharge|bill|laundry|electricity|netflix|spotify|subscription|emi',
+  ).hasMatch(t)) {
+    return 'Hostel & Bills';
+  }
   if (RegExp(
     r'zomato|swiggy|mess|canteen|cafe|tea|chai|coffee|pizza|biryani|food|bakery|hotel|juice|snacks',
   ).hasMatch(t)) {
@@ -186,11 +239,6 @@ String guessCategory(String text) {
     r'uber|ola|rapido|auto|bus|irctc|train|petrol|fuel|metro|redbus',
   ).hasMatch(t)) {
     return 'Travel';
-  }
-  if (RegExp(
-    r'hostel|rent|jio|airtel|vi |bsnl|wifi|recharge|bill|laundry|electricity',
-  ).hasMatch(t)) {
-    return 'Hostel & Bills';
   }
   if (RegExp(
     r'amazon|flipkart|myntra|blinkit|zepto|instamart|mart|store|bazaar',
@@ -225,11 +273,13 @@ class ParsedPayment {
   final double amount;
   final String merchant;
   final String category;
+  final bool isFixed;
 
   ParsedPayment({
     required this.amount,
     required this.merchant,
     required this.category,
+    this.isFixed = false,
   });
 }
 
@@ -237,7 +287,7 @@ ParsedPayment? parsePaymentNotification(String rawText) {
   final text = rawText.replaceAll('\n', ' ').trim();
   final lower = text.toLowerCase();
 
-  // 1. Ignore OTPs, failed payments, refunds, collect requests, and Navi promos
+  // 1. Ignore OTPs, failed payments, refunds, promos, and 24-hr pre-debit AutoPay reminders
   const ignoreWords = [
     'otp',
     'failed',
@@ -267,6 +317,17 @@ ParsedPayment? parsePaymentNotification(String rawText) {
     'payment request',
     'due on',
     'bill generated',
+    'will be debited',
+    'to be debited',
+    'upcoming',
+    'scheduled',
+    'reminder',
+    'mandate created',
+    'mandate registered',
+    'mandate approved',
+    'mandate paused',
+    'mandate revoked',
+    'mandate cancelled',
   ];
   if (ignoreWords.any((w) => lower.contains(w))) return null;
 
@@ -283,6 +344,9 @@ ParsedPayment? parsePaymentNotification(String rawText) {
     'payment of',
     'payment successful',
     'trf to',
+    'autopay',
+    'auto-pay',
+    'mandate executed',
   ];
   final hasDebit = debitWords.any((w) => lower.contains(w));
 
@@ -304,7 +368,7 @@ ParsedPayment? parsePaymentNotification(String rawText) {
     caseSensitive: false,
   ).firstMatch(text);
   final debitByMatch = RegExp(
-    r'(?:debited by|paid|sent|spent|deducted|payment of)\s*(?:rs\.?|inr|₹)?\s*([0-9,]+(?:\.[0-9]{1,2})?)',
+    r'(?:debited by|paid|sent|spent|deducted|payment of|autopay of)\s*(?:rs\.?|inr|₹)?\s*([0-9,]+(?:\.[0-9]{1,2})?)',
     caseSensitive: false,
   ).firstMatch(text);
 
@@ -315,7 +379,7 @@ ParsedPayment? parsePaymentNotification(String rawText) {
 
   // 4. Extract and clean merchant name
   final merchMatch = RegExp(
-    r'(?:paid to|trf to|transferred to|sent to|to|at|vpa)\s+([A-Za-z0-9 &._@-]{2,28})',
+    r'(?:paid to|trf to|transferred to|sent to|to|at|vpa|for)\s+([A-Za-z0-9 &._@-]{2,28})',
     caseSensitive: false,
   ).firstMatch(text);
 
@@ -332,10 +396,16 @@ ParsedPayment? parsePaymentNotification(String rawText) {
       .trim();
   if (merchant.length < 2) merchant = 'UPI Payment';
 
+  final combined = '$merchant $text';
+  final category = guessCategory(combined);
+  final isFixed =
+      isFixedPaymentText(combined) || category == 'Investments & SIP';
+
   return ParsedPayment(
     amount: amount,
     merchant: merchant,
-    category: guessCategory('$merchant $text'),
+    category: category,
+    isFixed: isFixed,
   );
 }
 
@@ -384,6 +454,7 @@ void paymentNotificationCallback(NotificationEvent evt) async {
     date: now,
     paymentMode: 'UPI',
     autoDetected: true,
+    isFixed: parsed.isFixed,
   );
 
   expenses.insert(0, expense);
@@ -446,9 +517,11 @@ class _PocketSplitAppState extends State<PocketSplitApp> {
           title: 'PocketSplit',
           debugShowCheckedModeBanner: false,
           theme: _themeController.buildThemeData(),
-          themeAnimationDuration: const Duration(milliseconds: 350),
+          themeAnimationDuration: const Duration(milliseconds: 380),
           themeAnimationCurve: Curves.easeOutCubic,
-          home: HomeScreen(themeController: _themeController),
+          home: AnimatedSplashOverlay(
+            child: HomeScreen(themeController: _themeController),
+          ),
         );
       },
     );
@@ -465,6 +538,7 @@ class Expense {
   final List<String> splitWith;
   final List<String> settled;
   final bool autoDetected;
+  final bool isFixed;
 
   Expense({
     required this.id,
@@ -476,6 +550,7 @@ class Expense {
     this.splitWith = const [],
     this.settled = const [],
     this.autoDetected = false,
+    this.isFixed = false,
   });
 
   double get perPersonShare =>
@@ -491,6 +566,7 @@ class Expense {
         'split_with': splitWith,
         'settled': settled,
         'auto_detected': autoDetected,
+        'is_fixed': isFixed,
       };
 
   // Keeps compatibility with the v1 Supabase table schema
@@ -518,6 +594,7 @@ class Expense {
         splitWith: List<String>.from(map['split_with'] ?? const []),
         settled: List<String>.from(map['settled'] ?? const []),
         autoDetected: map['auto_detected'] == true,
+        isFixed: map['is_fixed'] == true,
       );
 
   Expense copyWith({
@@ -529,6 +606,7 @@ class Expense {
     List<String>? splitWith,
     List<String>? settled,
     bool? autoDetected,
+    bool? isFixed,
   }) =>
       Expense(
         id: id,
@@ -540,6 +618,7 @@ class Expense {
         splitWith: splitWith ?? this.splitWith,
         settled: settled ?? this.settled,
         autoDetected: autoDetected ?? this.autoDetected,
+        isFixed: isFixed ?? this.isFixed,
       );
 }
 
@@ -647,7 +726,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tabIndex = 0;
+  bool _goingRight = true;
   DateTime _chartMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  String _chartScope = 'Daily'; // 'Daily', 'Fixed', 'All'
   List<Expense> _expenses = [];
   List<SavingsGoal> _goals = [];
   double _monthlyBudget = 5000;
@@ -659,10 +740,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Map<String, String> _friendUpiIds = {};
 
   String _searchQuery = '';
-  String _modeFilter = 'All'; // 'All', 'Cash', 'UPI', 'Card', 'Auto'
+  String _modeFilter = 'All'; // 'All', 'Daily', 'Fixed', 'Cash', 'UPI', 'Card', 'Auto'
   String? _aiCoachInsight;
   bool _loadingCoach = false;
   bool _syncing = false;
+  BurstEvent? _burstEvent;
+  int _burstSeq = 0;
 
   bool _listenerHasPermission = false;
   bool _listenerRunning = false;
@@ -713,6 +796,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _triggerBurst({
+    required String label,
+    required Color color,
+    required IconData icon,
+  }) {
+    if (!mounted) return;
+    setState(() {
+      _burstSeq++;
+      _burstEvent = BurstEvent(
+        id: _burstSeq,
+        label: label,
+        color: color,
+        icon: icon,
+      );
+    });
+  }
+
   Future<void> _initAutoDetect() async {
     if (!_isAndroid) return;
 
@@ -722,8 +822,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await _reloadLocalExpenses();
       if (mounted) {
         HapticFeedback.mediumImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Payment auto-detected and logged!')),
+        _triggerBurst(
+          label: 'Auto-Detected Payment!',
+          color: Colors.tealAccent,
+          icon: Icons.sensors,
         );
       }
     });
@@ -869,7 +971,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _saveSettings() async {
-    HapticFeedback.lightImpact();
+    HapticFeedback.mediumImpact();
     final prefs = await SharedPreferences.getInstance();
     final newBudget = double.tryParse(_budgetCtrl.text.trim()) ?? 5000;
     final cleanSupaUrl = _supaUrlCtrl.text.trim().replaceAll(RegExp(r'/$'), '');
@@ -891,8 +993,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Settings saved')),
+    _triggerBurst(
+      label: 'Settings Saved',
+      color: Theme.of(context).colorScheme.primary,
+      icon: Icons.check_circle,
     );
   }
 
@@ -943,20 +1047,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (res.statusCode == 200) {
         final localModes = {for (final e in _expenses) e.id: e.paymentMode};
         final localAuto = {for (final e in _expenses) e.id: e.autoDetected};
+        final localFixed = {for (final e in _expenses) e.id: e.isFixed};
         final list = jsonDecode(res.body) as List<dynamic>;
         final remote = list.map((raw) {
           final e = Expense.fromJson(raw as Map<String, dynamic>);
           return e.copyWith(
             paymentMode: localModes[e.id] ?? e.paymentMode,
             autoDetected: localAuto[e.id] ?? e.autoDetected,
+            isFixed: localFixed[e.id] ?? e.isFixed,
           );
         }).toList();
         remote.sort((a, b) => b.date.compareTo(a.date));
         setState(() => _expenses = remote);
         await _saveLocal();
         if (!silent && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Synced ${remote.length} expenses from cloud')),
+          _triggerBurst(
+            label: 'Synced ${remote.length} items',
+            color: Colors.tealAccent,
+            icon: Icons.cloud_done,
           );
         }
       } else if (!silent && mounted) {
@@ -975,8 +1083,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _upsertExpense(Expense e) async {
-    HapticFeedback.lightImpact();
+  Future<void> _upsertExpense(Expense e, {bool celebrate = true}) async {
+    HapticFeedback.mediumImpact();
+    final isUpdate = _expenses.any((x) => x.id == e.id);
     setState(() {
       final idx = _expenses.indexWhere((x) => x.id == e.id);
       if (idx != -1) {
@@ -988,6 +1097,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     await _saveLocal();
     await _syncUpsert(e);
+
+    if (celebrate && mounted) {
+      _triggerBurst(
+        label: isUpdate
+            ? 'Updated ${e.merchant}'
+            : '-₹${e.amount.toStringAsFixed(0)} • ${e.merchant}',
+        color: e.isFixed
+            ? const Color(0xFFB388FF)
+            : categoryColor(e.category),
+        icon: e.isFixed ? Icons.autorenew : categoryIcon(e.category),
+      );
+    }
   }
 
   Future<void> _deleteExpenseWithUndo(Expense removed) async {
@@ -1005,14 +1126,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
         action: SnackBarAction(
           label: 'UNDO',
-          onPressed: () => _upsertExpense(removed),
+          onPressed: () => _upsertExpense(removed, celebrate: false),
         ),
       ),
     );
   }
 
   Future<void> _quickLogTemplate(QuickTemplate tpl) async {
-    HapticFeedback.mediumImpact();
     final expense = Expense(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       merchant: tpl.merchant,
@@ -1021,12 +1141,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       date: DateTime.now(),
       paymentMode: tpl.paymentMode,
       autoDetected: false,
+      isFixed: tpl.isFixed,
     );
-    await _upsertExpense(expense);
+    await _upsertExpense(expense, celebrate: true);
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
+        duration: const Duration(seconds: 2),
         content: Text(
           'Logged ${tpl.merchant} • ₹${tpl.amount.toStringAsFixed(0)} (${tpl.paymentMode})',
         ),
@@ -1041,16 +1163,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _toggleSettled(Expense e, String friend) async {
     HapticFeedback.selectionClick();
     final updatedSettled = List<String>.from(e.settled);
-    if (updatedSettled.contains(friend)) {
-      updatedSettled.remove(friend);
-    } else {
+    final markingPaid = !updatedSettled.contains(friend);
+    if (markingPaid) {
       updatedSettled.add(friend);
+    } else {
+      updatedSettled.remove(friend);
     }
-    await _upsertExpense(e.copyWith(settled: updatedSettled));
+    await _upsertExpense(e.copyWith(settled: updatedSettled), celebrate: false);
+    if (markingPaid && mounted) {
+      _triggerBurst(
+        label: '$friend Settled!',
+        color: Colors.greenAccent,
+        icon: Icons.verified,
+      );
+    }
   }
 
   Future<void> _markAllPaidForFriend(String friend) async {
-    HapticFeedback.mediumImpact();
+    HapticFeedback.heavyImpact();
     final List<Expense> modified = [];
     final nextList = _expenses.map((e) {
       if (e.splitWith.contains(friend) && !e.settled.contains(friend)) {
@@ -1068,8 +1198,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await _syncUpsert(e);
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Marked all splits with $friend as paid')),
+      _triggerBurst(
+        label: 'All Settled with $friend!',
+        color: Colors.greenAccent,
+        icon: Icons.celebration,
       );
     }
   }
@@ -1202,9 +1334,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
 
     if (!mounted) return;
-    await showDialog<void>(
+    await showGeneralDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierDismissible: true,
+      barrierLabel: 'UPI QR',
+      transitionDuration: const Duration(milliseconds: 280),
+      transitionBuilder: (_, anim, __, child) {
+        final curved = Curves.easeOutBack.transform(anim.value);
+        return FadeTransition(
+          opacity: anim,
+          child: Transform.scale(scale: 0.85 + (0.15 * curved), child: child),
+        );
+      },
+      pageBuilder: (ctx, _, __) => AlertDialog(
         title: Column(
           children: [
             Text(
@@ -1343,25 +1485,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     HapticFeedback.lightImpact();
     setState(() => _loadingCoach = true);
     try {
-      final double total =
-          monthExpenses.fold(0.0, (sum, e) => sum + e.amount);
-      final Map<String, double> cats = {};
-      final Map<String, double> modes = {};
-      for (final e in monthExpenses) {
-        cats[e.category] = (cats[e.category] ?? 0) + e.amount;
-        modes[e.paymentMode] = (modes[e.paymentMode] ?? 0) + e.amount;
+      final dailyList = monthExpenses.where((e) => !e.isFixed).toList();
+      final fixedList = monthExpenses.where((e) => e.isFixed).toList();
+      final double dailyTotal =
+          dailyList.fold(0.0, (sum, e) => sum + e.amount);
+      final double fixedTotal =
+          fixedList.fold(0.0, (sum, e) => sum + e.amount);
+
+      final Map<String, double> dailyCats = {};
+      final Map<String, double> dailyModes = {};
+      for (final e in dailyList) {
+        dailyCats[e.category] = (dailyCats[e.category] ?? 0) + e.amount;
+        dailyModes[e.paymentMode] = (dailyModes[e.paymentMode] ?? 0) + e.amount;
       }
 
       final prompt =
           'You are a witty, practical student finance coach in India. '
-          'Monthly budget: ₹${_monthlyBudget.toStringAsFixed(0)}. '
-          'Total spent: ₹${total.toStringAsFixed(0)} across ${monthExpenses.length} expenses. '
-          'Categories (INR): $cats. Payment modes (INR): $modes. '
+          'Monthly daily-spending budget (excluding fixed bills & SIPs): ₹${_monthlyBudget.toStringAsFixed(0)}. '
+          'Daily variable spend: ₹${dailyTotal.toStringAsFixed(0)} across ${dailyList.length} expenses. '
+          'Fixed Auto-Pay / Bills / SIPs (tracked separately, do not criticize investments): ₹${fixedTotal.toStringAsFixed(0)}. '
+          'Daily categories (INR): $dailyCats. Daily payment modes (INR): $dailyModes. '
           'Give exactly 3 short, punchy bullet points (under 90 words total): '
-          '1) Biggest spending leak, 2) Cash vs Online habit note, 3) One concrete tip to finish the month under budget.';
+          '1) Biggest daily spending leak, 2) Cash vs Online habit note, 3) One concrete tip to keep daily spend steady under budget.';
 
       final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$_geminiKey',
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$_geminiKey',
       );
       final res = await http.post(
         uri,
@@ -1449,7 +1597,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     targetCtrl.dispose();
 
     if (ok == true && title.isNotEmpty && target > 0) {
-      HapticFeedback.lightImpact();
+      HapticFeedback.mediumImpact();
       setState(() {
         _goals.add(
           SavingsGoal(
@@ -1460,16 +1608,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       });
       await _saveGoals();
+      _triggerBurst(
+        label: 'Goal "$title" Added!',
+        color: Theme.of(context).colorScheme.primary,
+        icon: Icons.flag,
+      );
     }
   }
 
   Future<void> _stashToGoal(SavingsGoal goal, double delta) async {
-    HapticFeedback.selectionClick();
+    HapticFeedback.mediumImpact();
     final idx = _goals.indexWhere((g) => g.id == goal.id);
     if (idx == -1) return;
     final nextSaved = math.max(0.0, goal.saved + delta);
     setState(() => _goals[idx] = goal.copyWith(saved: nextSaved));
     await _saveGoals();
+    _triggerBurst(
+      label: nextSaved >= goal.target
+          ? '${goal.title} Reached!'
+          : '+₹${delta.toStringAsFixed(0)} Stashed!',
+      color: Colors.greenAccent,
+      icon: nextSaved >= goal.target ? Icons.emoji_events : Icons.savings,
+    );
   }
 
   Future<void> _deleteGoal(String id) async {
@@ -1483,13 +1643,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         .where((e) => e.date.year == now.year && e.date.month == now.month)
         .toList();
     final buf = StringBuffer(
-      'Date,Merchant,Category,PaymentMode,AmountINR,AutoDetected,SplitWith\n',
+      'Date,Merchant,Category,PaymentMode,Type,AmountINR,AutoDetected,SplitWith\n',
     );
     for (final e in list) {
       final safeMerch = e.merchant.replaceAll(',', ' ');
       final safeSplit = e.splitWith.join(' | ');
+      final type = e.isFixed ? 'Fixed/AutoPay' : 'Daily';
       buf.writeln(
-        '${_fmtDate(e.date)},$safeMerch,${e.category},${e.paymentMode},${e.amount.toStringAsFixed(2)},${e.autoDetected},$safeSplit',
+        '${_fmtDate(e.date)},$safeMerch,${e.category},${e.paymentMode},$type,${e.amount.toStringAsFixed(2)},${e.autoDetected},$safeSplit',
       );
     }
     await Clipboard.setData(ClipboardData(text: buf.toString()));
@@ -1526,7 +1687,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _openExpenseSheet({Expense? initial, String initialMode = 'Cash'}) {
+  void _openExpenseSheet({
+    Expense? initial,
+    String initialMode = 'Cash',
+    bool initialFixed = false,
+  }) {
     HapticFeedback.lightImpact();
     showModalBottomSheet(
       context: context,
@@ -1536,10 +1701,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         geminiKey: _geminiKey,
         initial: initial,
         initialMode: initial?.paymentMode ?? initialMode,
-        onSave: _upsertExpense,
+        initialFixed: initial?.isFixed ?? initialFixed,
+        onSave: (e) => _upsertExpense(e, celebrate: true),
         onDelete: initial == null ? null : () => _deleteExpenseWithUndo(initial),
       ),
     );
+  }
+
+  void _selectTab(int nextIndex) {
+    if (nextIndex == _tabIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _goingRight = nextIndex > _tabIndex;
+      _tabIndex = nextIndex;
+    });
   }
 
   List<Expense> get _thisMonthExpenses {
@@ -1549,14 +1724,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         .toList();
   }
 
-  double get _thisMonthTotal =>
-      _thisMonthExpenses.fold(0.0, (sum, e) => sum + e.amount);
+  List<Expense> get _thisMonthDailyExpenses =>
+      _thisMonthExpenses.where((e) => !e.isFixed).toList();
+
+  double get _thisMonthDailyTotal =>
+      _thisMonthDailyExpenses.fold(0.0, (sum, e) => sum + e.amount);
+
+  double get _thisMonthFixedTotal => _thisMonthExpenses
+      .where((e) => e.isFixed)
+      .fold(0.0, (sum, e) => sum + e.amount);
 
   double get _safePerDay {
     final now = DateTime.now();
     final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
     final daysLeft = math.max(1, daysInMonth - now.day + 1);
-    return math.max(0.0, (_monthlyBudget - _thisMonthTotal) / daysLeft);
+    return math.max(0.0, (_monthlyBudget - _thisMonthDailyTotal) / daysLeft);
   }
 
   void _shiftChartMonth(int delta) {
@@ -1572,6 +1754,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).extension<PocketThemeStyle>()!;
+    final scheme = Theme.of(context).colorScheme;
     final pages = [
       _buildDashboard(style),
       _buildChartsTab(style),
@@ -1579,243 +1762,308 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _buildSettingsTab(style),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'PocketSplit',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary.withAlpha(36),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: Theme.of(context).colorScheme.primary.withAlpha(90),
-                ),
+    return Stack(
+      children: [
+        AmbientGlowBackground(
+          primary: scheme.primary,
+          accent: scheme.secondary,
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'PocketSplit',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(width: 8),
+                  BouncyTap(
+                    child: GestureDetector(
+                      onTap: _openThemeStudio,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.primary.withAlpha(36),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: scheme.primary.withAlpha(110),
+                          ),
+                        ),
+                        child: Text(
+                          style.themeTitle,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              child: Text(
-                style.themeTitle,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.primary,
+              actions: [
+                BouncyTap(
+                  child: IconButton(
+                    icon: const Icon(Icons.palette_outlined),
+                    tooltip: 'Theme Studio',
+                    onPressed: _openThemeStudio,
+                  ),
                 ),
-              ),
+                if (_hasSupabase)
+                  BouncyTap(
+                    child: IconButton(
+                      icon: _syncing
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.cloud_sync),
+                      tooltip: 'Sync with Supabase',
+                      onPressed: _syncing ? null : () => _pullFromSupabase(),
+                    ),
+                  ),
+              ],
             ),
-          ],
+            body: DirectionalTabTransition(
+              index: _tabIndex,
+              goingRight: _goingRight,
+              child: pages[_tabIndex],
+            ),
+            floatingActionButton: _tabIndex == 3
+                ? null
+                : PulsingFabWrapper(
+                    glowColor: scheme.primary,
+                    radius: style.cardRadius,
+                    child: FloatingActionButton.extended(
+                      elevation: 0,
+                      onPressed: () => _openExpenseSheet(initialMode: 'Cash'),
+                      icon: const Icon(Icons.add),
+                      label: const Text(
+                        'Log Spend',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+            bottomNavigationBar: FloatingGlassNavBar(
+              currentIndex: _tabIndex,
+              onTap: _selectTab,
+              items: kNavItems,
+              borderColor: style.cardBorderColor,
+              radius: style.cardRadius,
+            ),
+          ),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.palette_outlined),
-            tooltip: 'Theme Studio',
-            onPressed: _openThemeStudio,
-          ),
-          if (_hasSupabase)
-            IconButton(
-              icon: _syncing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.cloud_sync),
-              tooltip: 'Sync with Supabase',
-              onPressed: _syncing ? null : () => _pullFromSupabase(),
-            ),
-        ],
-      ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 240),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        child: KeyedSubtree(
-          key: ValueKey(_tabIndex),
-          child: pages[_tabIndex],
-        ),
-      ),
-      floatingActionButton: _tabIndex == 3
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _openExpenseSheet(initialMode: 'Cash'),
-              icon: const Icon(Icons.add),
-              label: const Text('Log Spend'),
-            ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (i) {
-          HapticFeedback.selectionClick();
-          setState(() => _tabIndex = i);
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: Icon(Icons.account_balance_wallet),
-            label: 'Expenses',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.pie_chart_outline),
-            selectedIcon: Icon(Icons.pie_chart),
-            label: 'Charts',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.group_outlined),
-            selectedIcon: Icon(Icons.group),
-            label: 'Splits',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
-      ),
+        CelebrationBurstLayer(event: _burstEvent),
+      ],
     );
   }
 
   Widget _buildAutoDetectBanner() {
     final active = _listenerRunning && _listenerHasPermission;
-    return Card(
-      child: ListTile(
-        dense: true,
-        leading: Icon(
-          active ? Icons.sensors : Icons.sensors_off,
-          color: active ? Colors.tealAccent : Colors.amber,
-        ),
-        title: Text(
-          active ? 'Auto-Detect Payments: ON' : 'Auto-Detect Payments: OFF',
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-        ),
-        subtitle: Text(
-          active
-              ? 'Catching Navi, GPay, PhonePe, Paytm & bank alerts'
-              : 'Tap switch for automatic UPI alerts (Cash is manual)',
-          style: const TextStyle(fontSize: 11),
-        ),
-        trailing: Switch(
-          value: active,
-          onChanged: (_) => _toggleAutoDetect(),
+    return BouncyTap(
+      scaleFactor: 0.98,
+      child: Card(
+        child: ListTile(
+          dense: true,
+          leading: LiveRadarDot(active: active),
+          title: Text(
+            active ? 'Auto-Detect Payments: ON' : 'Auto-Detect Payments: OFF',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
+          subtitle: Text(
+            active
+                ? 'Live watching Navi, UPI & auto-separating SIP/Bills'
+                : 'Tap switch for automatic UPI alerts (Cash is manual)',
+            style: const TextStyle(fontSize: 11),
+          ),
+          trailing: Switch(
+            value: active,
+            onChanged: (_) => _toggleAutoDetect(),
+          ),
         ),
       ),
     );
   }
 
   Widget _buildHeroCard(PocketThemeStyle style) {
-    final monthList = _thisMonthExpenses;
-    final spent = _thisMonthTotal;
-    final ratio = _monthlyBudget > 0 ? (spent / _monthlyBudget) : 0.0;
-    final cashSpent = monthList
+    final dailyList = _thisMonthDailyExpenses;
+    final dailySpent = _thisMonthDailyTotal;
+    final fixedSpent = _thisMonthFixedTotal;
+    final ratio = _monthlyBudget > 0 ? (dailySpent / _monthlyBudget) : 0.0;
+    final cashSpent = dailyList
         .where((e) => e.paymentMode == 'Cash')
         .fold(0.0, (s, e) => s + e.amount);
-    final onlineSpent = spent - cashSpent;
+    final onlineSpent = dailySpent - cashSpent;
     final isLightPrimary =
         Theme.of(context).colorScheme.primary.computeLuminance() > 0.62;
     final onHero = isLightPrimary ? Colors.black87 : Colors.white;
+    final cardBorderRadius = BorderRadius.circular(style.cardRadius);
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 350),
-      decoration: BoxDecoration(
-        gradient: style.heroGradient,
-        borderRadius: BorderRadius.circular(style.cardRadius),
-        boxShadow: [
-          BoxShadow(
-            color: style.glowColor,
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'THIS MONTH',
-                style: TextStyle(
-                  fontSize: 11,
-                  letterSpacing: 1.2,
-                  fontWeight: FontWeight.w700,
-                  color: onHero.withAlpha(200),
-                ),
+    return BouncyTap(
+      scaleFactor: 0.98,
+      child: ShimmerSweepOverlay(
+        borderRadius: cardBorderRadius,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 380),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            gradient: style.heroGradient,
+            borderRadius: cardBorderRadius,
+            boxShadow: [
+              BoxShadow(
+                color: style.glowColor,
+                blurRadius: 22,
+                offset: const Offset(0, 8),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.black.withAlpha(isLightPrimary ? 24 : 75),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  ratio >= 1.0
-                      ? 'Over by ₹${(spent - _monthlyBudget).toStringAsFixed(0)}'
-                      : 'Safe: ₹${_safePerDay.toStringAsFixed(0)}/day',
+            ],
+          ),
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'DAILY SPEND (THIS MONTH)',
+                    style: TextStyle(
+                      fontSize: 11,
+                      letterSpacing: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: onHero.withAlpha(200),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withAlpha(isLightPrimary ? 24 : 75),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: _safePerDay),
+                      duration: const Duration(milliseconds: 550),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, safeVal, __) => Text(
+                        ratio >= 1.0
+                            ? 'Over by ₹${(dailySpent - _monthlyBudget).toStringAsFixed(0)}'
+                            : 'Safe: ₹${safeVal.toStringAsFixed(0)}/day',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: ratio >= 1.0 ? Colors.red.shade200 : onHero,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: dailySpent),
+                duration: const Duration(milliseconds: 600),
+                curve: Curves.easeOutCubic,
+                builder: (_, val, __) => Text(
+                  '₹${val.toStringAsFixed(2)}',
                   style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: ratio >= 1.0 ? Colors.red.shade200 : onHero,
+                    fontSize: 33,
+                    fontWeight: FontWeight.w800,
+                    color: onHero,
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TweenAnimationBuilder<double>(
-            tween: Tween<double>(end: spent),
-            duration: const Duration(milliseconds: 550),
-            curve: Curves.easeOutCubic,
-            builder: (_, val, __) => Text(
-              '₹${val.toStringAsFixed(2)}',
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.w800,
-                color: onHero,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          TweenAnimationBuilder<double>(
-            tween: Tween<double>(end: ratio.clamp(0.0, 1.0)),
-            duration: const Duration(milliseconds: 550),
-            curve: Curves.easeOutCubic,
-            builder: (_, val, __) => ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: val,
-                minHeight: 8,
-                backgroundColor: onHero.withAlpha(55),
-                color: ratio >= 1.0 ? Colors.red.shade300 : onHero,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Cash ₹${cashSpent.toStringAsFixed(0)}  •  Online ₹${onlineSpent.toStringAsFixed(0)}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: onHero.withAlpha(220),
+              const SizedBox(height: 10),
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: ratio.clamp(0.0, 1.0)),
+                duration: const Duration(milliseconds: 600),
+                curve: Curves.easeOutCubic,
+                builder: (_, val, __) => ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: val,
+                    minHeight: 8,
+                    backgroundColor: onHero.withAlpha(55),
+                    color: ratio >= 1.0 ? Colors.red.shade300 : onHero,
+                  ),
                 ),
               ),
-              Text(
-                'Budget ₹${_monthlyBudget.toStringAsFixed(0)}',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: onHero.withAlpha(200),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Cash ₹${cashSpent.toStringAsFixed(0)}  •  Online ₹${onlineSpent.toStringAsFixed(0)}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: onHero.withAlpha(220),
+                    ),
+                  ),
+                  Text(
+                    'Budget ₹${_monthlyBudget.toStringAsFixed(0)}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: onHero.withAlpha(200),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withAlpha(isLightPrimary ? 18 : 55),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.autorenew,
+                          size: 14,
+                          color: onHero.withAlpha(215),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Fixed / Auto-Pay & SIPs (Excluded)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: onHero.withAlpha(215),
+                          ),
+                        ),
+                      ],
+                    ),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: fixedSpent),
+                      duration: const Duration(milliseconds: 550),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, fVal, __) => Text(
+                        '₹${fVal.toStringAsFixed(0)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: onHero,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1824,13 +2072,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final query = _searchQuery.trim().toLowerCase();
     final filtered = _expenses.where((e) {
       final matchesMode = _modeFilter == 'All' ||
-          (_modeFilter == 'Auto'
-              ? e.autoDetected
-              : e.paymentMode == _modeFilter);
+          (_modeFilter == 'Daily'
+              ? !e.isFixed
+              : _modeFilter == 'Fixed'
+                  ? e.isFixed
+                  : _modeFilter == 'Auto'
+                      ? e.autoDetected
+                      : e.paymentMode == _modeFilter);
       final matchesText = query.isEmpty ||
           e.merchant.toLowerCase().contains(query) ||
           e.category.toLowerCase().contains(query) ||
-          e.paymentMode.toLowerCase().contains(query);
+          e.paymentMode.toLowerCase().contains(query) ||
+          (e.isFixed && 'fixed sip autopay'.contains(query));
       return matchesMode && matchesText;
     }).toList();
 
@@ -1840,7 +2093,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _buildHeroCard(style),
         const SizedBox(height: 10),
         _buildAutoDetectBanner(),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -1848,10 +2101,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               '1-Tap Quick Log',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
-            TextButton.icon(
-              onPressed: () => _openExpenseSheet(initialMode: 'UPI'),
-              icon: const Icon(Icons.add_circle_outline, size: 16),
-              label: const Text('Missed Online', style: TextStyle(fontSize: 12)),
+            Row(
+              children: [
+                BouncyTap(
+                  child: TextButton.icon(
+                    onPressed: () => _openExpenseSheet(
+                      initialMode: 'UPI',
+                      initialFixed: true,
+                    ),
+                    icon: const Icon(Icons.autorenew, size: 15),
+                    label:
+                        const Text('Fixed / SIP', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+                BouncyTap(
+                  child: TextButton.icon(
+                    onPressed: () => _openExpenseSheet(initialMode: 'UPI'),
+                    icon: const Icon(Icons.add_circle_outline, size: 15),
+                    label: const Text('Online', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1861,25 +2131,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             children: kQuickTemplates.map((tpl) {
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: ActionChip(
-                  avatar: Icon(
-                    paymentModeIcon(tpl.paymentMode),
-                    size: 16,
-                    color: paymentModeColor(tpl.paymentMode),
+                child: BouncyTap(
+                  scaleFactor: 0.90,
+                  child: ActionChip(
+                    avatar: Icon(
+                      paymentModeIcon(tpl.paymentMode),
+                      size: 16,
+                      color: paymentModeColor(tpl.paymentMode),
+                    ),
+                    label: Text(tpl.label),
+                    onPressed: () => _quickLogTemplate(tpl),
                   ),
-                  label: Text(tpl.label),
-                  onPressed: () => _quickLogTemplate(tpl),
                 ),
               );
             }).toList(),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         TextField(
           controller: _searchCtrl,
           onChanged: (v) => setState(() => _searchQuery = v),
           decoration: InputDecoration(
-            hintText: 'Search merchant, category, cash...',
+            hintText: 'Search merchant, SIP, cash, category...',
             prefixIcon: const Icon(Icons.search, size: 20),
             suffixIcon: _searchQuery.isEmpty
                 ? null
@@ -1900,16 +2173,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
-            children: ['All', 'Cash', 'UPI', 'Card', 'Auto'].map((mode) {
+            children: ['All', 'Daily', 'Fixed', 'Cash', 'UPI', 'Card', 'Auto']
+                .map((mode) {
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(mode),
-                  selected: _modeFilter == mode,
-                  onSelected: (_) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _modeFilter = mode);
-                  },
+                child: BouncyTap(
+                  scaleFactor: 0.92,
+                  child: ChoiceChip(
+                    label: Text(mode),
+                    selected: _modeFilter == mode,
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _modeFilter = mode);
+                    },
+                  ),
                 ),
               );
             }).toList(),
@@ -1948,15 +2225,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             final idx = entry.key;
             final e = entry.value;
             return TweenAnimationBuilder<double>(
-              key: ValueKey('anim_${e.id}'),
+              key: ValueKey('row_${_modeFilter}_${e.id}'),
               tween: Tween(begin: 0.0, end: 1.0),
-              duration: Duration(milliseconds: 220 + math.min(idx * 35, 220)),
+              duration: Duration(milliseconds: 240 + math.min(idx * 45, 280)),
               curve: Curves.easeOutCubic,
               builder: (_, t, child) => Opacity(
                 opacity: t,
                 child: Transform.translate(
-                  offset: Offset(0, 12 * (1 - t)),
-                  child: child,
+                  offset: Offset(0, 18 * (1 - t)),
+                  child: Transform.scale(
+                    scale: 0.97 + (0.03 * t),
+                    child: child,
+                  ),
                 ),
               ),
               child: Dismissible(
@@ -1973,46 +2253,58 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: const Icon(Icons.delete, color: Colors.white),
                 ),
                 onDismissed: (_) => _deleteExpenseWithUndo(e),
-                child: Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    onTap: () => _openExpenseSheet(initial: e),
-                    leading: CircleAvatar(
-                      backgroundColor: categoryColor(e.category).withAlpha(42),
-                      child: Icon(
-                        categoryIcon(e.category),
-                        color: categoryColor(e.category),
+                child: BouncyTap(
+                  scaleFactor: 0.97,
+                  child: Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      onTap: () => _openExpenseSheet(initial: e),
+                      leading: CircleAvatar(
+                        backgroundColor:
+                            categoryColor(e.category).withAlpha(42),
+                        child: Icon(
+                          categoryIcon(e.category),
+                          color: categoryColor(e.category),
+                        ),
                       ),
-                    ),
-                    title: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            e.merchant,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                      title: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              e.merchant,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
+                          const SizedBox(width: 6),
+                          _ModeBadge(
+                            label: e.autoDetected ? 'Auto' : e.paymentMode,
+                            color: e.autoDetected
+                                ? Colors.tealAccent
+                                : paymentModeColor(e.paymentMode),
+                          ),
+                          if (e.isFixed) ...[
+                            const SizedBox(width: 4),
+                            const _ModeBadge(
+                              label: 'Fixed',
+                              color: Color(0xFFB388FF),
+                            ),
+                          ],
+                        ],
+                      ),
+                      subtitle: Text(
+                        e.splitWith.isEmpty
+                            ? '${e.category} • ${_fmtDate(e.date)}'
+                            : '${e.category} • Split ${e.splitWith.length + 1} ways (₹${e.perPersonShare.toStringAsFixed(0)} each)',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      trailing: Text(
+                        '₹${e.amount.toStringAsFixed(0)}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
                         ),
-                        const SizedBox(width: 6),
-                        _ModeBadge(
-                          label: e.autoDetected ? 'Auto UPI' : e.paymentMode,
-                          color: e.autoDetected
-                              ? Colors.tealAccent
-                              : paymentModeColor(e.paymentMode),
-                        ),
-                      ],
-                    ),
-                    subtitle: Text(
-                      e.splitWith.isEmpty
-                          ? '${e.category} • ${_fmtDate(e.date)}'
-                          : '${e.category} • Split ${e.splitWith.length + 1} ways (₹${e.perPersonShare.toStringAsFixed(0)} each)',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    trailing: Text(
-                      '₹${e.amount.toStringAsFixed(0)}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
@@ -2025,7 +2317,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildChartsTab(PocketThemeStyle style) {
-    final monthExpenses = _expenses
+    final allMonthExpenses = _expenses
         .where(
           (e) =>
               e.date.year == _chartMonth.year &&
@@ -2033,14 +2325,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         )
         .toList();
 
-    final double monthTotal =
-        monthExpenses.fold(0.0, (sum, e) => sum + e.amount);
+    final dailyMonthTotal = allMonthExpenses
+        .where((e) => !e.isFixed)
+        .fold(0.0, (s, e) => s + e.amount);
+    final fixedMonthTotal = allMonthExpenses
+        .where((e) => e.isFixed)
+        .fold(0.0, (s, e) => s + e.amount);
+
+    final scopedExpenses = _chartScope == 'Daily'
+        ? allMonthExpenses.where((e) => !e.isFixed).toList()
+        : (_chartScope == 'Fixed'
+            ? allMonthExpenses.where((e) => e.isFixed).toList()
+            : allMonthExpenses);
+
+    final double scopedTotal =
+        scopedExpenses.fold(0.0, (sum, e) => sum + e.amount);
 
     final Map<String, double> byCategory = {};
     final Map<String, double> byMode = {'Cash': 0, 'UPI': 0, 'Card': 0};
     final List<double> weeklyTotals = [0, 0, 0, 0];
 
-    for (final e in monthExpenses) {
+    for (final e in scopedExpenses) {
       byCategory[e.category] = (byCategory[e.category] ?? 0) + e.amount;
       byMode[e.paymentMode] = (byMode[e.paymentMode] ?? 0) + e.amount;
       final weekIdx = ((e.date.day - 1) ~/ 7).clamp(0, 3);
@@ -2063,44 +2368,98 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton(
-                  onPressed: () => _shiftChartMonth(-1),
-                  icon: const Icon(Icons.chevron_left),
+                BouncyTap(
+                  child: IconButton(
+                    onPressed: () => _shiftChartMonth(-1),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
                 ),
-                Column(
-                  children: [
-                    Text(
-                      monthLabel,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  child: Column(
+                    key: ValueKey(monthLabel),
+                    children: [
+                      Text(
+                        monthLabel,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    Text(
-                      '${monthExpenses.length} transactions',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey.shade400,
+                      Text(
+                        'Daily ₹${dailyMonthTotal.toStringAsFixed(0)}  •  Fixed ₹${fixedMonthTotal.toStringAsFixed(0)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade400,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                IconButton(
-                  onPressed: () => _shiftChartMonth(1),
-                  icon: const Icon(Icons.chevron_right),
+                BouncyTap(
+                  child: IconButton(
+                    onPressed: () => _shiftChartMonth(1),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
                 ),
               ],
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: BouncyTap(
+                scaleFactor: 0.93,
+                child: ChoiceChip(
+                  label: const Center(child: Text('Daily Spend')),
+                  selected: _chartScope == 'Daily',
+                  onSelected: (_) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _chartScope = 'Daily');
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: BouncyTap(
+                scaleFactor: 0.93,
+                child: ChoiceChip(
+                  label: const Center(child: Text('Fixed & SIP')),
+                  selected: _chartScope == 'Fixed',
+                  onSelected: (_) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _chartScope = 'Fixed');
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: BouncyTap(
+                scaleFactor: 0.93,
+                child: ChoiceChip(
+                  label: const Center(child: Text('All')),
+                  selected: _chartScope == 'All',
+                  onSelected: (_) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _chartScope = 'All');
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 12),
-        if (monthExpenses.isEmpty)
+        if (scopedExpenses.isEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(28),
               child: Center(
                 child: Text(
-                  'No expenses logged for $monthLabel.',
+                  'No $_chartScope expenses logged for $monthLabel.',
                   style: TextStyle(color: Colors.grey.shade400),
                 ),
               ),
@@ -2112,11 +2471,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  const Align(
+                  Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Category Breakdown',
-                      style: TextStyle(
+                      '$_chartScope Breakdown',
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
@@ -2124,9 +2483,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 16),
                   TweenAnimationBuilder<double>(
-                    key: ValueKey('donut_$monthLabel'),
+                    key: ValueKey('donut_${monthLabel}_$_chartScope'),
                     tween: Tween(begin: 0.0, end: 1.0),
-                    duration: const Duration(milliseconds: 700),
+                    duration: const Duration(milliseconds: 750),
                     curve: Curves.easeOutCubic,
                     builder: (_, progress, __) => SizedBox(
                       height: 190,
@@ -2145,14 +2504,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                '₹${(monthTotal * progress).toStringAsFixed(0)}',
+                                '₹${(scopedTotal * progress).toStringAsFixed(0)}',
                                 style: const TextStyle(
                                   fontSize: 24,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
                               Text(
-                                'Total Spent',
+                                _chartScope == 'Fixed'
+                                    ? 'Fixed & SIPs'
+                                    : (_chartScope == 'Daily'
+                                        ? 'Daily Spend'
+                                        : 'Total Spent'),
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: Colors.grey.shade400,
@@ -2167,7 +2530,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 20),
                   ...sortedCategories.map((entry) {
                     final share =
-                        monthTotal > 0 ? (entry.value / monthTotal) : 0.0;
+                        scopedTotal > 0 ? (entry.value / scopedTotal) : 0.0;
                     final color = categoryColor(entry.key);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
@@ -2200,7 +2563,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           const SizedBox(height: 6),
                           TweenAnimationBuilder<double>(
                             tween: Tween(begin: 0.0, end: share.clamp(0.0, 1.0)),
-                            duration: const Duration(milliseconds: 600),
+                            duration: const Duration(milliseconds: 650),
                             curve: Curves.easeOutCubic,
                             builder: (_, val, __) => LinearProgressIndicator(
                               value: val,
@@ -2232,7 +2595,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 12),
                   ...kPaymentModes.map((mode) {
                     final val = byMode[mode] ?? 0;
-                    final pct = monthTotal > 0 ? (val / monthTotal) : 0.0;
+                    final pct = scopedTotal > 0 ? (val / scopedTotal) : 0.0;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Row(
@@ -2245,12 +2608,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           const SizedBox(width: 8),
                           SizedBox(width: 48, child: Text(mode)),
                           Expanded(
-                            child: LinearProgressIndicator(
-                              value: pct.clamp(0.0, 1.0),
-                              color: paymentModeColor(mode),
-                              backgroundColor: Colors.white.withAlpha(20),
-                              minHeight: 8,
-                              borderRadius: BorderRadius.circular(6),
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(begin: 0.0, end: pct.clamp(0.0, 1.0)),
+                              duration: const Duration(milliseconds: 600),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, v, __) => LinearProgressIndicator(
+                                value: v,
+                                color: paymentModeColor(mode),
+                                backgroundColor: Colors.white.withAlpha(20),
+                                minHeight: 8,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -2273,16 +2641,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Weekly Pace',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  Text(
+                    'Weekly Pace ($_chartScope)',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   TweenAnimationBuilder<double>(
-                    key: ValueKey('bars_$monthLabel'),
+                    key: ValueKey('bars_${monthLabel}_$_chartScope'),
                     tween: Tween(begin: 0.0, end: 1.0),
-                    duration: const Duration(milliseconds: 650),
-                    curve: Curves.easeOutCubic,
+                    duration: const Duration(milliseconds: 700),
+                    curve: Curves.easeOutBack,
                     builder: (_, t, __) => SizedBox(
                       height: 140,
                       child: Row(
@@ -2290,8 +2661,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: List.generate(4, (i) {
                           final val = weeklyTotals[i];
-                          final barHeight =
-                              maxWeek > 0 ? (val / maxWeek) * 86 * t : 0.0;
+                          final barHeight = maxWeek > 0
+                              ? (val / maxWeek) * 86 * t.clamp(0.0, 1.08)
+                              : 0.0;
                           return Column(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
@@ -2333,6 +2705,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
+        ],
+        if (allMonthExpenses.isNotEmpty) ...[
           const SizedBox(height: 12),
           Card(
             child: Padding(
@@ -2356,30 +2730,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                         ],
                       ),
-                      FilledButton.tonal(
-                        onPressed: _loadingCoach
-                            ? null
-                            : () => _runAiSpendingCoach(monthExpenses),
-                        child: Text(_loadingCoach ? 'Analyzing...' : 'Analyze'),
+                      BouncyTap(
+                        child: FilledButton.tonal(
+                          onPressed: _loadingCoach
+                              ? null
+                              : () => _runAiSpendingCoach(allMonthExpenses),
+                          child:
+                              Text(_loadingCoach ? 'Analyzing...' : 'Analyze'),
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
-                  if (_loadingCoach)
-                    const LinearProgressIndicator()
-                  else if (_aiCoachInsight != null)
-                    Text(
-                      _aiCoachInsight!,
-                      style: const TextStyle(height: 1.45),
-                    )
-                  else
-                    Text(
-                      'Tap Analyze for a 3-point Gemini breakdown of your $monthLabel leaks and budget habits.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey.shade400,
-                      ),
-                    ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOutCubic,
+                    child: _loadingCoach
+                        ? const LinearProgressIndicator()
+                        : (_aiCoachInsight != null
+                            ? Text(
+                                _aiCoachInsight!,
+                                style: const TextStyle(height: 1.45),
+                              )
+                            : Text(
+                                'Tap Analyze for a 3-point Gemini breakdown focused on your daily spending leaks (with SIPs & fixed bills kept separate).',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade400,
+                                ),
+                              )),
+                  ),
                 ],
               ),
             ),
@@ -2402,10 +2782,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: _addSavingsGoalDialog,
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Add Goal'),
+                    BouncyTap(
+                      child: TextButton.icon(
+                        onPressed: _addSavingsGoalDialog,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add Goal'),
+                      ),
                     ),
                   ],
                 ),
@@ -2446,7 +2828,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                           TweenAnimationBuilder<double>(
                             tween: Tween(end: g.progress),
-                            duration: const Duration(milliseconds: 450),
+                            duration: const Duration(milliseconds: 500),
+                            curve: Curves.easeOutCubic,
                             builder: (_, v, __) => LinearProgressIndicator(
                               value: v,
                               minHeight: 8,
@@ -2456,14 +2839,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           const SizedBox(height: 6),
                           Row(
                             children: [
-                              ActionChip(
-                                label: const Text('+₹100'),
-                                onPressed: () => _stashToGoal(g, 100),
+                              BouncyTap(
+                                scaleFactor: 0.90,
+                                child: ActionChip(
+                                  label: const Text('+₹100'),
+                                  onPressed: () => _stashToGoal(g, 100),
+                                ),
                               ),
                               const SizedBox(width: 8),
-                              ActionChip(
-                                label: const Text('+₹500'),
-                                onPressed: () => _stashToGoal(g, 500),
+                              BouncyTap(
+                                scaleFactor: 0.90,
+                                child: ActionChip(
+                                  label: const Text('+₹500'),
+                                  onPressed: () => _stashToGoal(g, 500),
+                                ),
                               ),
                             ],
                           ),
@@ -2510,7 +2899,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 const SizedBox(height: 4),
                 TweenAnimationBuilder<double>(
                   tween: Tween(end: totalOwed),
-                  duration: const Duration(milliseconds: 500),
+                  duration: const Duration(milliseconds: 550),
+                  curve: Curves.easeOutCubic,
                   builder: (_, val, __) => Text(
                     '₹${val.toStringAsFixed(2)}',
                     style: TextStyle(
@@ -2585,45 +2975,55 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        FilledButton.icon(
-                          onPressed: () => _showUpiQrDialog(
-                            friend: friend,
-                            amount: amt,
-                            note: note,
+                        BouncyTap(
+                          child: FilledButton.icon(
+                            onPressed: () => _showUpiQrDialog(
+                              friend: friend,
+                              amount: amt,
+                              note: note,
+                            ),
+                            icon: const Icon(Icons.qr_code_2, size: 18),
+                            label: const Text('Show QR'),
                           ),
-                          icon: const Icon(Icons.qr_code_2, size: 18),
-                          label: const Text('Show QR'),
                         ),
-                        FilledButton.tonalIcon(
-                          onPressed: () => _sendWhatsAppRemind(
-                            friend: friend,
-                            amount: amt,
-                            note: note,
+                        BouncyTap(
+                          child: FilledButton.tonalIcon(
+                            onPressed: () => _sendWhatsAppRemind(
+                              friend: friend,
+                              amount: amt,
+                              note: note,
+                            ),
+                            icon: const Icon(Icons.send, size: 16),
+                            label: const Text('WhatsApp'),
                           ),
-                          icon: const Icon(Icons.send, size: 16),
-                          label: const Text('WhatsApp'),
                         ),
-                        OutlinedButton.icon(
-                          onPressed: () => _openUpiAppForFriend(
-                            friend: friend,
-                            amount: amt,
-                            note: note,
+                        BouncyTap(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _openUpiAppForFriend(
+                              friend: friend,
+                              amount: amt,
+                              note: note,
+                            ),
+                            icon: const Icon(Icons.currency_rupee, size: 16),
+                            label: const Text('Pay UPI'),
                           ),
-                          icon: const Icon(Icons.currency_rupee, size: 16),
-                          label: const Text('Pay UPI'),
                         ),
-                        IconButton.outlined(
-                          tooltip: 'Copy UPI settle link',
-                          onPressed: () => _copySettleMessage(
-                            friend: friend,
-                            amount: amt,
-                            note: note,
+                        BouncyTap(
+                          child: IconButton.outlined(
+                            tooltip: 'Copy UPI settle link',
+                            onPressed: () => _copySettleMessage(
+                              friend: friend,
+                              amount: amt,
+                              note: note,
+                            ),
+                            icon: const Icon(Icons.copy, size: 18),
                           ),
-                          icon: const Icon(Icons.copy, size: 18),
                         ),
-                        TextButton(
-                          onPressed: () => _markAllPaidForFriend(friend),
-                          child: const Text('Mark Paid'),
+                        BouncyTap(
+                          child: TextButton(
+                            onPressed: () => _markAllPaidForFriend(friend),
+                            child: const Text('Mark Paid'),
+                          ),
                         ),
                       ],
                     ),
@@ -2681,10 +3081,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       runSpacing: 6,
                       children: e.splitWith.map((friend) {
                         final isPaid = e.settled.contains(friend);
-                        return FilterChip(
-                          selected: isPaid,
-                          label: Text(isPaid ? '$friend (Paid)' : friend),
-                          onSelected: (_) => _toggleSettled(e, friend),
+                        return BouncyTap(
+                          scaleFactor: 0.92,
+                          child: FilterChip(
+                            selected: isPaid,
+                            label: Text(isPaid ? '$friend (Paid)' : friend),
+                            onSelected: (_) => _toggleSettled(e, friend),
+                          ),
                         );
                       }).toList(),
                     ),
@@ -2699,24 +3102,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildSettingsTab(PocketThemeStyle style) {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       children: [
-        Card(
-          child: ListTile(
-            leading: Icon(
-              Icons.palette,
-              color: Theme.of(context).colorScheme.primary,
+        BouncyTap(
+          scaleFactor: 0.97,
+          child: Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.palette,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: const Text(
+                'Theme Studio',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                'Active: ${style.themeTitle} (Spider-Man, Batman, Valorant, Doomsday, Custom)',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _openThemeStudio,
             ),
-            title: const Text(
-              'Theme Studio',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Text(
-              'Active: ${style.themeTitle} (Spider-Man, Batman, Valorant, Doomsday, Custom)',
-              style: const TextStyle(fontSize: 12),
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _openThemeStudio,
           ),
         ),
         const SizedBox(height: 18),
@@ -2729,7 +3135,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           controller: _budgetCtrl,
           keyboardType: TextInputType.number,
           decoration: const InputDecoration(
-            labelText: 'Monthly Budget (₹)',
+            labelText: 'Monthly Daily-Spend Budget (₹, excludes Fixed & SIP)',
             border: OutlineInputBorder(),
           ),
         ),
@@ -2783,16 +3189,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _saveSettings,
-          icon: const Icon(Icons.save),
-          label: const Text('Save Settings'),
+        BouncyTap(
+          child: FilledButton.icon(
+            onPressed: _saveSettings,
+            icon: const Icon(Icons.save),
+            label: const Text('Save Settings'),
+          ),
         ),
         const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: _syncing ? null : () => _pullFromSupabase(),
-          icon: const Icon(Icons.cloud_download),
-          label: const Text('Pull Expenses from Supabase'),
+        BouncyTap(
+          child: OutlinedButton.icon(
+            onPressed: _syncing ? null : () => _pullFromSupabase(),
+            icon: const Icon(Icons.cloud_download),
+            label: const Text('Pull Expenses from Supabase'),
+          ),
         ),
         const Divider(height: 30),
         const Text(
@@ -2803,18 +3213,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Row(
           children: [
             Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _copyMonthCsv,
-                icon: const Icon(Icons.table_chart_outlined, size: 18),
-                label: const Text('Copy CSV'),
+              child: BouncyTap(
+                child: OutlinedButton.icon(
+                  onPressed: _copyMonthCsv,
+                  icon: const Icon(Icons.table_chart_outlined, size: 18),
+                  label: const Text('Copy CSV'),
+                ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _copyJsonBackup,
-                icon: const Icon(Icons.backup_outlined, size: 18),
-                label: const Text('Copy JSON'),
+              child: BouncyTap(
+                child: OutlinedButton.icon(
+                  onPressed: _copyJsonBackup,
+                  icon: const Icon(Icons.backup_outlined, size: 18),
+                  label: const Text('Copy JSON'),
+                ),
               ),
             ),
           ],
@@ -2854,6 +3268,7 @@ class _AddExpenseSheet extends StatefulWidget {
   final String geminiKey;
   final Expense? initial;
   final String initialMode;
+  final bool initialFixed;
   final Future<void> Function(Expense) onSave;
   final VoidCallback? onDelete;
 
@@ -2862,6 +3277,7 @@ class _AddExpenseSheet extends StatefulWidget {
     required this.onSave,
     this.initial,
     this.initialMode = 'Cash',
+    this.initialFixed = false,
     this.onDelete,
   });
 
@@ -2877,6 +3293,8 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
   late String _category;
   late String _paymentMode;
   late DateTime _selectedDate;
+  late bool _isFixed;
+  double _liveAmount = 0;
   bool _loadingAi = false;
 
   @override
@@ -2887,16 +3305,28 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
     _amountCtrl = TextEditingController(
       text: e == null ? '' : e.amount.toStringAsFixed(0),
     );
+    _liveAmount = e?.amount ?? 0;
+    _amountCtrl.addListener(_onAmountChanged);
     _friendsCtrl = TextEditingController(
       text: e == null ? '' : e.splitWith.join(', '),
     );
-    _category = e?.category ?? 'Food';
+    _isFixed = e?.isFixed ?? widget.initialFixed;
+    _category = e?.category ?? (_isFixed ? 'Hostel & Bills' : 'Food');
     _paymentMode = e?.paymentMode ?? widget.initialMode;
     _selectedDate = e?.date ?? DateTime.now();
   }
 
+  void _onAmountChanged() {
+    final parsed =
+        double.tryParse(_amountCtrl.text.replaceAll(',', '').trim()) ?? 0;
+    if (parsed != _liveAmount) {
+      setState(() => _liveAmount = parsed);
+    }
+  }
+
   @override
   void dispose() {
+    _amountCtrl.removeListener(_onAmountChanged);
     _smsCtrl.dispose();
     _merchantCtrl.dispose();
     _amountCtrl.dispose();
@@ -2911,6 +3341,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
         _amountCtrl.text = parsed.amount.toString();
         _merchantCtrl.text = parsed.merchant;
         _category = parsed.category;
+        _isFixed = parsed.isFixed;
       } else {
         final amtMatch = RegExp(
           r'(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)',
@@ -2920,6 +3351,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
           _amountCtrl.text = amtMatch.group(1)!.replaceAll(',', '');
         }
         _category = guessCategory(text);
+        _isFixed = isFixedPaymentText(text) || _category == 'Investments & SIP';
       }
       if (_paymentMode == 'Cash') _paymentMode = 'UPI';
     });
@@ -2952,7 +3384,8 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
               'Extract expense details from this ${imageBytes != null ? "receipt image" : "UPI/bank SMS"}. '
                   'Return ONLY valid JSON with keys: '
                   '"amount" (number in INR), "merchant" (short string), '
-                  '"category" (must be one of: Food, Hostel & Bills, Travel, Shopping, Other).'
+                  '"category" (must be one of: Food, Hostel & Bills, Travel, Shopping, Investments & SIP, Other), '
+                  '"is_fixed" (boolean: true if recurring monthly bill, internet/fiber, postpaid, hostel/rent, EMI, subscription, or mutual fund/SIP).'
                   '${sms != null ? "\nSMS: $sms" : ""}',
         }
       ];
@@ -2966,7 +3399,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
       }
 
       final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${widget.geminiKey}',
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${widget.geminiKey}',
       );
       final res = await http.post(
         uri,
@@ -2996,6 +3429,11 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
           }
           if (kCategories.contains(parsed['category'])) {
             _category = parsed['category'].toString();
+          }
+          if (parsed['is_fixed'] is bool) {
+            _isFixed = parsed['is_fixed'] as bool;
+          } else if (_category == 'Investments & SIP') {
+            _isFixed = true;
           }
         });
       } else {
@@ -3057,6 +3495,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
   Future<void> _submit() async {
     final amount = double.tryParse(_amountCtrl.text.replaceAll(',', '').trim());
     if (amount == null || amount <= 0) {
+      HapticFeedback.heavyImpact();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Enter a valid amount')),
       );
@@ -3086,6 +3525,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
       splitWith: friends,
       settled: keptSettled,
       autoDetected: existing?.autoDetected ?? false,
+      isFixed: _isFixed,
     );
 
     await widget.onSave(expense);
@@ -3098,11 +3538,13 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
     final now = DateTime.now();
     final yesterday = now.subtract(const Duration(days: 1));
     final isEdit = widget.initial != null;
+    final accent =
+        _isFixed ? const Color(0xFFB388FF) : categoryColor(_category);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16,
-        16,
+        14,
         16,
         MediaQuery.of(context).viewInsets.bottom + 20,
       ),
@@ -3111,11 +3553,24 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade600,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  isEdit ? 'Edit Expense' : 'Log Manual Payment',
+                  isEdit
+                      ? 'Edit Expense'
+                      : (_isFixed ? 'Log Fixed / Auto-Pay' : 'Log Manual Payment'),
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -3136,21 +3591,123 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
               ],
             ),
             const SizedBox(height: 10),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: accent.withAlpha(28),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: accent.withAlpha(115), width: 1.2),
+              ),
+              child: Row(
+                children: [
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 240),
+                    transitionBuilder: (child, anim) =>
+                        ScaleTransition(scale: anim, child: child),
+                    child: CircleAvatar(
+                      key: ValueKey('$_category$_isFixed'),
+                      backgroundColor: accent.withAlpha(48),
+                      child: Icon(
+                        _isFixed ? Icons.autorenew : categoryIcon(_category),
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _isFixed
+                              ? 'Fixed / SIP • Excluded from daily pace'
+                              : '$_category • $_paymentMode',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: accent,
+                          ),
+                        ),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween<double>(end: _liveAmount),
+                          duration: const Duration(milliseconds: 220),
+                          builder: (_, val, __) => Text(
+                            '₹${val.toStringAsFixed(val % 1 == 0 ? 0 : 2)}',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _ModeBadge(
+                    label: _paymentMode,
+                    color: paymentModeColor(_paymentMode),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _isFixed
+                      ? const Color(0xFFB388FF).withAlpha(140)
+                      : Colors.white.withAlpha(24),
+                ),
+                color: _isFixed
+                    ? const Color(0xFFB388FF).withAlpha(22)
+                    : Colors.transparent,
+              ),
+              child: SwitchListTile(
+                dense: true,
+                secondary: Icon(
+                  Icons.autorenew,
+                  color: _isFixed ? const Color(0xFFB388FF) : Colors.grey,
+                ),
+                title: const Text(
+                  'Fixed / Auto-Pay / SIP',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                subtitle: const Text(
+                  'Exclude from daily safe-to-spend budget',
+                  style: TextStyle(fontSize: 11),
+                ),
+                value: _isFixed,
+                onChanged: (v) {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    _isFixed = v;
+                    if (v && _paymentMode == 'Cash') _paymentMode = 'UPI';
+                  });
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               children: kPaymentModes.map((mode) {
-                return ChoiceChip(
-                  avatar: Icon(
-                    paymentModeIcon(mode),
-                    size: 16,
-                    color: paymentModeColor(mode),
+                return BouncyTap(
+                  scaleFactor: 0.92,
+                  child: ChoiceChip(
+                    avatar: Icon(
+                      paymentModeIcon(mode),
+                      size: 16,
+                      color: paymentModeColor(mode),
+                    ),
+                    label: Text(mode == 'UPI' ? 'UPI / Online' : mode),
+                    selected: _paymentMode == mode,
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _paymentMode = mode);
+                    },
                   ),
-                  label: Text(mode == 'UPI' ? 'UPI / Online' : mode),
-                  selected: _paymentMode == mode,
-                  onSelected: (_) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _paymentMode = mode);
-                  },
                 );
               }).toList(),
             ),
@@ -3180,7 +3737,13 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
                         .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                         .toList(),
                     onChanged: (v) {
-                      if (v != null) setState(() => _category = v);
+                      if (v != null) {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _category = v;
+                          if (v == 'Investments & SIP') _isFixed = true;
+                        });
+                      }
                     },
                   ),
                 ),
@@ -3191,98 +3754,8 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
               controller: _merchantCtrl,
               decoration: InputDecoration(
                 labelText: 'Merchant / Note',
-                hintText: _paymentMode == 'Cash'
-                    ? 'e.g. Auto fare, Chai, Canteen, Laundry'
-                    : 'e.g. Missed Navi UPI, Mess Bill, Zomato',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  label: const Text('Today'),
-                  selected: _isSameDay(_selectedDate, now),
-                  onSelected: (_) => setState(() => _selectedDate = now),
-                ),
-                ChoiceChip(
-                  label: const Text('Yesterday'),
-                  selected: _isSameDay(_selectedDate, yesterday),
-                  onSelected: (_) => setState(() => _selectedDate = yesterday),
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.calendar_today, size: 15),
-                  label: Text(
-                    '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
-                  ),
-                  onPressed: _pickCustomDate,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _friendsCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Split with Friends (optional)',
-                hintText: 'Comma-separated: Ravi, Kiran',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const Divider(height: 24),
-            if (_paymentMode != 'Cash') ...[
-              TextField(
-                controller: _smsCtrl,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  labelText: 'Paste Missed UPI / Bank SMS (optional)',
-                  hintText: 'Auto-fills amount, merchant & category',
-                  border: const OutlineInputBorder(),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.auto_awesome),
-                    tooltip: 'Auto-extract',
-                    onPressed: _loadingAi
-                        ? null
-                        : () => _parseWithGemini(sms: _smsCtrl.text),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed:
-                        _loadingAi ? null : () => _pickReceipt(ImageSource.camera),
-                    icon: const Icon(Icons.camera_alt, size: 18),
-                    label: const Text('Scan Bill'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _loadingAi
-                        ? null
-                        : () => _pickReceipt(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library, size: 18),
-                    label: const Text('Upload Bill'),
-                  ),
-                ),
-              ],
-            ),
-            if (_loadingAi) ...[
-              const SizedBox(height: 10),
-              const LinearProgressIndicator(),
-            ],
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: _submit,
-              child: Text(isEdit ? 'Save Changes' : 'Save Expense'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+                hintText: _isFixed
+                    ? 'e.g. Jio Fiber, Mutual Fund SIP, Hostel Fee'
+                    : (_paymentMode == 'Cash'
+                        ? 'e.g. Auto fare, Chai, Canteen, Laundry'
+                        : 'e.g. Missed
