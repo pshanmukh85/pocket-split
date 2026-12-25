@@ -2946,7 +2946,7 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
 
     setState(() => _loadingAi = true);
     try {
-      final parts = >[
+      final List<dynamic> parts = [
         {
           'text':
               'Extract expense details from this ${imageBytes != null ? "receipt image" : "UPI/bank SMS"}. '
