@@ -2367,4 +2367,922 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 8),
                   if (_loadingCoach)
                     const LinearProgressIndicator()
-                  else if (_aiCoach
+                  else if (_aiCoachInsight != null)
+                    Text(
+                      _aiCoachInsight!,
+                      style: const TextStyle(height: 1.45),
+                    )
+                  else
+                    Text(
+                      'Tap Analyze for a 3-point Gemini breakdown of your $monthLabel leaks and budget habits.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade400,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Savings Goals',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _addSavingsGoalDialog,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add Goal'),
+                    ),
+                  ],
+                ),
+                if (_goals.isEmpty)
+                  Text(
+                    'Track personal targets (headphones, trips, exam fees) and stash ₹100/₹500 at a time.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+                  )
+                else
+                  ..._goals.map((g) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  g.title,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '₹${g.saved.toStringAsFixed(0)} / ₹${g.target.toStringAsFixed(0)}',
+                                style: TextStyle(
+                                  color: primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () => _deleteGoal(g.id),
+                              ),
+                            ],
+                          ),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween(end: g.progress),
+                            duration: const Duration(milliseconds: 450),
+                            builder: (_, v, __) => LinearProgressIndicator(
+                              value: v,
+                              minHeight: 8,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              ActionChip(
+                                label: const Text('+₹100'),
+                                onPressed: () => _stashToGoal(g, 100),
+                              ),
+                              const SizedBox(width: 8),
+                              ActionChip(
+                                label: const Text('+₹500'),
+                                onPressed: () => _stashToGoal(g, 500),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSplitsTab(PocketThemeStyle style) {
+    final splits = _expenses.where((e) => e.splitWith.isNotEmpty).toList();
+    double totalOwed = 0;
+    final Map<String, double> owedByFriend = {};
+    final Map<String, List<String>> notesByFriend = {};
+
+    for (final e in splits) {
+      for (final f in e.splitWith) {
+        if (!e.settled.contains(f)) {
+          totalOwed += e.perPersonShare;
+          owedByFriend[f] = (owedByFriend[f] ?? 0) + e.perPersonShare;
+          notesByFriend.putIfAbsent(f, () => []).add(e.merchant);
+        }
+      }
+    }
+
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Total Owed to You'),
+                const SizedBox(height: 4),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: totalOwed),
+                  duration: const Duration(milliseconds: 500),
+                  builder: (_, val, __) => Text(
+                    '₹${val.toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _userUpiId.isEmpty
+                      ? 'Tip: Add your UPI ID in Settings for instant QR & 1-tap settle links.'
+                      : 'UPI Settle ID: $_userUpiId',
+                  style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (owedByFriend.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const Text(
+            '1-Tap Settle by Friend',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          ...owedByFriend.entries.map((entry) {
+            final friend = entry.key;
+            final amt = entry.value;
+            final items = notesByFriend[friend] ?? const [];
+            final note = items.take(2).join(', ') +
+                (items.length > 2 ? ' +${items.length - 2} more' : '');
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          friend,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Owes ₹${amt.toStringAsFixed(0)}',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      note,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade400,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => _showUpiQrDialog(
+                            friend: friend,
+                            amount: amt,
+                            note: note,
+                          ),
+                          icon: const Icon(Icons.qr_code_2, size: 18),
+                          label: const Text('Show QR'),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: () => _sendWhatsAppRemind(
+                            friend: friend,
+                            amount: amt,
+                            note: note,
+                          ),
+                          icon: const Icon(Icons.send, size: 16),
+                          label: const Text('WhatsApp'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _openUpiAppForFriend(
+                            friend: friend,
+                            amount: amt,
+                            note: note,
+                          ),
+                          icon: const Icon(Icons.currency_rupee, size: 16),
+                          label: const Text('Pay UPI'),
+                        ),
+                        IconButton.outlined(
+                          tooltip: 'Copy UPI settle link',
+                          onPressed: () => _copySettleMessage(
+                            friend: friend,
+                            amount: amt,
+                            note: note,
+                          ),
+                          icon: const Icon(Icons.copy, size: 18),
+                        ),
+                        TextButton(
+                          onPressed: () => _markAllPaidForFriend(friend),
+                          child: const Text('Mark Paid'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+        const SizedBox(height: 16),
+        const Text(
+          'Shared Bills',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        if (splits.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 32),
+            child: Center(
+              child: Text(
+                'No shared expenses yet.\nTap any expense on the first tab to split it with friends.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade400),
+              ),
+            ),
+          )
+        else
+          ...splits.map((e) {
+            return Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          e.merchant,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '₹${e.perPersonShare.toStringAsFixed(0)} / person',
+                          style: TextStyle(color: primary),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: e.splitWith.map((friend) {
+                        final isPaid = e.settled.contains(friend);
+                        return FilterChip(
+                          selected: isPaid,
+                          label: Text(isPaid ? '$friend (Paid)' : friend),
+                          onSelected: (_) => _toggleSettled(e, friend),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  Widget _buildSettingsTab(PocketThemeStyle style) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: ListTile(
+            leading: Icon(
+              Icons.palette,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            title: const Text(
+              'Theme Studio',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              'Active: ${style.themeTitle} (Spider-Man, Batman, Valorant, Doomsday, Custom)',
+              style: const TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openThemeStudio,
+          ),
+        ),
+        const SizedBox(height: 18),
+        const Text(
+          'Budget & UPI Settle Profile',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _budgetCtrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Monthly Budget (₹)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _upiIdCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Your UPI ID (for QR & 1-tap settle links)',
+            hintText: 'e.g. yourname@naviaxis',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _upiNameCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Your Display Name (shown in UPI app)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const Divider(height: 30),
+        const Text(
+          'AI & Cloud Sync',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _geminiCtrl,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Gemini API Key (AI receipts, SMS & Coach)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _supaUrlCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Supabase Project URL (optional cloud sync)',
+            hintText: 'https://xxxx.supabase.co',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _supaKeyCtrl,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Supabase Anon Key (optional cloud sync)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: _saveSettings,
+          icon: const Icon(Icons.save),
+          label: const Text('Save Settings'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _syncing ? null : () => _pullFromSupabase(),
+          icon: const Icon(Icons.cloud_download),
+          label: const Text('Pull Expenses from Supabase'),
+        ),
+        const Divider(height: 30),
+        const Text(
+          'Data & Export',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _copyMonthCsv,
+                icon: const Icon(Icons.table_chart_outlined, size: 18),
+                label: const Text('Copy CSV'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _copyJsonBackup,
+                icon: const Icon(Icons.backup_outlined, size: 18),
+                label: const Text('Copy JSON'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ModeBadge extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _ModeBadge({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withAlpha(38),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _AddExpenseSheet extends StatefulWidget {
+  final String geminiKey;
+  final Expense? initial;
+  final String initialMode;
+  final Future<void> Function(Expense) onSave;
+  final VoidCallback? onDelete;
+
+  const _AddExpenseSheet({
+    required this.geminiKey,
+    required this.onSave,
+    this.initial,
+    this.initialMode = 'Cash',
+    this.onDelete,
+  });
+
+  @override
+  State<_AddExpenseSheet> createState() => _AddExpenseSheetState();
+}
+
+class _AddExpenseSheetState extends State<_AddExpenseSheet> {
+  final _smsCtrl = TextEditingController();
+  late final TextEditingController _merchantCtrl;
+  late final TextEditingController _amountCtrl;
+  late final TextEditingController _friendsCtrl;
+  late String _category;
+  late String _paymentMode;
+  late DateTime _selectedDate;
+  bool _loadingAi = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.initial;
+    _merchantCtrl = TextEditingController(text: e?.merchant ?? '');
+    _amountCtrl = TextEditingController(
+      text: e == null ? '' : e.amount.toStringAsFixed(0),
+    );
+    _friendsCtrl = TextEditingController(
+      text: e == null ? '' : e.splitWith.join(', '),
+    );
+    _category = e?.category ?? 'Food';
+    _paymentMode = e?.paymentMode ?? widget.initialMode;
+    _selectedDate = e?.date ?? DateTime.now();
+  }
+
+  @override
+  void dispose() {
+    _smsCtrl.dispose();
+    _merchantCtrl.dispose();
+    _amountCtrl.dispose();
+    _friendsCtrl.dispose();
+    super.dispose();
+  }
+
+  void _parseOfflineSms(String text) {
+    final parsed = parsePaymentNotification(text);
+    setState(() {
+      if (parsed != null) {
+        _amountCtrl.text = parsed.amount.toString();
+        _merchantCtrl.text = parsed.merchant;
+        _category = parsed.category;
+      } else {
+        final amtMatch = RegExp(
+          r'(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)',
+          caseSensitive: false,
+        ).firstMatch(text);
+        if (amtMatch != null) {
+          _amountCtrl.text = amtMatch.group(1)!.replaceAll(',', '');
+        }
+        _category = guessCategory(text);
+      }
+      if (_paymentMode == 'Cash') _paymentMode = 'UPI';
+    });
+  }
+
+  Future<void> _parseWithGemini({String? sms, Uint8List? imageBytes}) async {
+    if (widget.geminiKey.isEmpty) {
+      if (sms != null) {
+        _parseOfflineSms(sms);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Extracted offline (add Gemini key for AI mode)'),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Add a Gemini API key in Settings to scan receipts'),
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() => _loadingAi = true);
+    try {
+      final parts = >[
+        {
+          'text':
+              'Extract expense details from this ${imageBytes != null ? "receipt image" : "UPI/bank SMS"}. '
+                  'Return ONLY valid JSON with keys: '
+                  '"amount" (number in INR), "merchant" (short string), '
+                  '"category" (must be one of: Food, Hostel & Bills, Travel, Shopping, Other).'
+                  '${sms != null ? "\nSMS: $sms" : ""}',
+        }
+      ];
+      if (imageBytes != null) {
+        parts.add({
+          'inline_data': {
+            'mime_type': 'image/jpeg',
+            'data': base64Encode(imageBytes),
+          }
+        });
+      }
+
+      final uri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${widget.geminiKey}',
+      );
+      final res = await http.post(
+        uri,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'contents': [
+            {'parts': parts}
+          ],
+          'generationConfig': {'responseMimeType': 'application/json'},
+        }),
+      );
+
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+        String raw = decoded['candidates'][0]['content']['parts'][0]['text']
+            .toString()
+            .trim();
+        raw = raw.replaceAll(RegExp(r'^```json\s*|\s*```$'), '').trim();
+        final parsed = jsonDecode(raw) as Map<String, dynamic>;
+
+        setState(() {
+          if (parsed['amount'] != null) {
+            _amountCtrl.text = parsed['amount'].toString();
+          }
+          if (parsed['merchant'] != null) {
+            _merchantCtrl.text = parsed['merchant'].toString();
+          }
+          if (kCategories.contains(parsed['category'])) {
+            _category = parsed['category'].toString();
+          }
+        });
+      } else {
+        if (sms != null) _parseOfflineSms(sms);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('AI parse failed (${res.statusCode}), used fallback'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (sms != null) _parseOfflineSms(sms);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _loadingAi = false);
+    }
+  }
+
+  Future<void> _pickReceipt(ImageSource source) async {
+    final picker = ImagePicker();
+    final file = await picker.pickImage(
+      source: source,
+      imageQuality: 70,
+      maxWidth: 1200,
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    await _parseWithGemini(imageBytes: bytes);
+  }
+
+  Future<void> _pickCustomDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(now.year - 2),
+      lastDate: now,
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedDate = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _selectedDate.hour,
+          _selectedDate.minute,
+        );
+      });
+    }
+  }
+
+  bool _isSameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  Future<void> _submit() async {
+    final amount = double.tryParse(_amountCtrl.text.replaceAll(',', '').trim());
+    if (amount == null || amount <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid amount')),
+      );
+      return;
+    }
+
+    final friends = _friendsCtrl.text
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    final existing = widget.initial;
+    final keptSettled = existing == null
+        ? <String>[]
+        : existing.settled.where((f) => friends.contains(f)).toList();
+
+    final expense = Expense(
+      id: existing?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      merchant: _merchantCtrl.text.trim().isEmpty
+          ? _category
+          : _merchantCtrl.text.trim(),
+      amount: amount,
+      category: _category,
+      date: _selectedDate,
+      paymentMode: _paymentMode,
+      splitWith: friends,
+      settled: keptSettled,
+      autoDetected: existing?.autoDetected ?? false,
+    );
+
+    await widget.onSave(expense);
+    if (!mounted) return;
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final yesterday = now.subtract(const Duration(days: 1));
+    final isEdit = widget.initial != null;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  isEdit ? 'Edit Expense' : 'Log Manual Payment',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (isEdit && widget.onDelete != null)
+                  IconButton(
+                    tooltip: 'Delete expense',
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      color: Colors.redAccent,
+                    ),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      widget.onDelete!();
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: kPaymentModes.map((mode) {
+                return ChoiceChip(
+                  avatar: Icon(
+                    paymentModeIcon(mode),
+                    size: 16,
+                    color: paymentModeColor(mode),
+                  ),
+                  label: Text(mode == 'UPI' ? 'UPI / Online' : mode),
+                  selected: _paymentMode == mode,
+                  onSelected: (_) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _paymentMode = mode);
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _amountCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Amount (₹)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: _category,
+                    decoration: const InputDecoration(
+                      labelText: 'Category',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: kCategories
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _category = v);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _merchantCtrl,
+              decoration: InputDecoration(
+                labelText: 'Merchant / Note',
+                hintText: _paymentMode == 'Cash'
+                    ? 'e.g. Auto fare, Chai, Canteen, Laundry'
+                    : 'e.g. Missed Navi UPI, Mess Bill, Zomato',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Today'),
+                  selected: _isSameDay(_selectedDate, now),
+                  onSelected: (_) => setState(() => _selectedDate = now),
+                ),
+                ChoiceChip(
+                  label: const Text('Yesterday'),
+                  selected: _isSameDay(_selectedDate, yesterday),
+                  onSelected: (_) => setState(() => _selectedDate = yesterday),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.calendar_today, size: 15),
+                  label: Text(
+                    '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
+                  ),
+                  onPressed: _pickCustomDate,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _friendsCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Split with Friends (optional)',
+                hintText: 'Comma-separated: Ravi, Kiran',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const Divider(height: 24),
+            if (_paymentMode != 'Cash') ...[
+              TextField(
+                controller: _smsCtrl,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: 'Paste Missed UPI / Bank SMS (optional)',
+                  hintText: 'Auto-fills amount, merchant & category',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.auto_awesome),
+                    tooltip: 'Auto-extract',
+                    onPressed: _loadingAi
+                        ? null
+                        : () => _parseWithGemini(sms: _smsCtrl.text),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        _loadingAi ? null : () => _pickReceipt(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt, size: 18),
+                    label: const Text('Scan Bill'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _loadingAi
+                        ? null
+                        : () => _pickReceipt(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library, size: 18),
+                    label: const Text('Upload Bill'),
+                  ),
+                ),
+              ],
+            ),
+            if (_loadingAi) ...[
+              const SizedBox(height: 10),
+              const LinearProgressIndicator(),
+            ],
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: _submit,
+              child: Text(isEdit ? 'Save Changes' : 'Save Expense'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
