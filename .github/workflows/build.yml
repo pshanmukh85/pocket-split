@@ -23,23 +23,36 @@ jobs:
       - name: Generate Android project scaffolding
         run: |
           cp pubspec.yaml pubspec.yaml.bak
-          cp lib/main.dart lib/main.dart.bak
+          cp -r lib lib.bak
           flutter create --project-name pocket_split --platforms=android .
           mv pubspec.yaml.bak pubspec.yaml
-          mv lib/main.dart.bak lib/main.dart
+          rm -rf lib
+          mv lib.bak lib
 
-      - name: Configure AndroidManifest for Auto Payment Detection
+      - name: Configure AndroidManifest (App Label, Auto-Detect & UPI Links)
         run: |
           python3 - << 'EOF'
           path = "android/app/src/main/AndroidManifest.xml"
           with open(path, "r") as f:
               xml = f.read()
 
+          xml = xml.replace('android:label="pocket_split"', 'android:label="PocketSplit"', 1)
+
           perms = """    <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="upi" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="https" />
+                  </intent>
+              </queries>
           """
 
           service = """        <service
@@ -64,9 +77,14 @@ jobs:
               f.write(xml)
           EOF
 
-      - name: Build Release APK
+      - name: Install dependencies & generate App Icon and Splash Screen
         run: |
           flutter pub get
+          dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
+
+      - name: Build Release APK
+        run: |
           flutter build apk --release
 
       - name: Upload APK
