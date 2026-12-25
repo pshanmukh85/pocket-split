@@ -666,6 +666,41 @@ class SavingsGoal {
       );
 }
 
+class ExtraFund {
+  final String id;
+  final String source;
+  final double amount;
+  final DateTime date;
+  final String paymentMode;
+
+  ExtraFund({
+    required this.id,
+    required this.source,
+    required this.amount,
+    required this.date,
+    this.paymentMode = 'UPI',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'source': source,
+        'amount': amount,
+        'date': date.toIso8601String(),
+        'payment_mode': paymentMode,
+      };
+
+  factory ExtraFund.fromJson(Map<String, dynamic> map) => ExtraFund(
+        id: map['id'].toString(),
+        source: map['source']?.toString() ?? 'Extra Money',
+        amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
+        date: DateTime.tryParse(map['date']?.toString() ?? '') ?? DateTime.now(),
+        paymentMode: kPaymentModes.contains(map['payment_mode'])
+            ? map['payment_mode'].toString()
+            : 'UPI',
+      );
+}
+
+
 class DonutChartPainter extends CustomPainter {
   final Map<String, double> totals;
   final Color trackColor;
@@ -742,6 +777,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _chartScope = 'Daily'; // 'Daily', 'Fixed', 'All'
   List<Expense> _expenses = [];
   List<SavingsGoal> _goals = [];
+  List<ExtraFund> _extraFunds = [];
   double _monthlyBudget = 5000;
   String _userUpiId = '';
   String _userUpiName = '';
@@ -939,6 +975,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     }
 
+    final rawExtra = prefs.getString('extra_funds_v1');
+    final List<ExtraFund> parsedExtra = [];
+    if (rawExtra != null && rawExtra.isNotEmpty) {
+      final decoded = jsonDecode(rawExtra) as List<dynamic>;
+      for (final item in decoded) {
+        parsedExtra.add(ExtraFund.fromJson(item as Map<String, dynamic>));
+      }
+    }
+    parsedExtra.sort((a, b) => b.date.compareTo(a.date));
+
     setState(() {
       _monthlyBudget = prefs.getDouble('monthly_budget') ?? 5000;
       _userUpiId = prefs.getString('user_upi_id') ?? '';
@@ -948,6 +994,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _supabaseKey = prefs.getString('supabase_key') ?? '';
       _friendUpiIds = parsedFriendUpis;
       _goals = parsedGoals;
+      _extraFunds = parsedExtra;
 
       _budgetCtrl.text = _monthlyBudget.toStringAsFixed(0);
       _upiIdCtrl.text = _userUpiId;
@@ -976,6 +1023,212 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'savings_goals_v1',
       jsonEncode(_goals.map((g) => g.toJson()).toList()),
     );
+  }
+
+  Future<void> _saveExtraFunds() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'extra_funds_v1',
+      jsonEncode(_extraFunds.map((x) => x.toJson()).toList()),
+    );
+  }
+
+  Future<void> _addExtraFund(ExtraFund fund) async {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _extraFunds.insert(0, fund);
+      _extraFunds.sort((a, b) => b.date.compareTo(a.date));
+    });
+    await _saveExtraFunds();
+    if (mounted) {
+      _triggerBurst(
+        label: '+₹${fund.amount.toStringAsFixed(0)} Added to Month!',
+        color: Colors.greenAccent,
+        icon: Icons.savings,
+      );
+    }
+  }
+
+  Future<void> _deleteExtraFund(String id) async {
+    HapticFeedback.selectionClick();
+    setState(() => _extraFunds.removeWhere((x) => x.id == id));
+    await _saveExtraFunds();
+  }
+
+  void _openExtraFundsSheet() {
+    HapticFeedback.lightImpact();
+    final sourceCtrl = TextEditingController();
+    final amountCtrl = TextEditingController();
+    String mode = 'UPI';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final monthFunds = _thisMonthExtraFunds;
+          final muted = Theme.of(ctx).colorScheme.onSurface.withAlpha(155);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              14,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Extra Money / Repayments',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Boosts only this month's budget (+₹${_thisMonthExtraTotal.toStringAsFixed(0)}). Your base ₹${_monthlyBudget.toStringAsFixed(0)} budget resets automatically next month.',
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: amountCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Amount (₹)',
+                            hintText: '500',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: sourceCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'From / Note',
+                            hintText: 'e.g. Ravi repaid, Home',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: kPaymentModes.map((m) {
+                      return ChoiceChip(
+                        avatar: Icon(
+                          paymentModeIcon(m),
+                          size: 16,
+                          color: paymentModeColor(m),
+                        ),
+                        label: Text(m),
+                        selected: mode == m,
+                        onSelected: (_) => setSheetState(() => mode = m),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      final amt = double.tryParse(
+                        amountCtrl.text.replaceAll(',', '').trim(),
+                      );
+                      if (amt == null || amt <= 0) {
+                        HapticFeedback.heavyImpact();
+                        return;
+                      }
+                      final fund = ExtraFund(
+                        id: DateTime.now().millisecondsSinceEpoch.toString(),
+                        source: sourceCtrl.text.trim().isEmpty
+                            ? 'Extra Money'
+                            : sourceCtrl.text.trim(),
+                        amount: amt,
+                        date: DateTime.now(),
+                        paymentMode: mode,
+                      );
+                      await _addExtraFund(fund);
+                      amountCtrl.clear();
+                      sourceCtrl.clear();
+                      setSheetState(() {});
+                    },
+                    icon: const Icon(Icons.add_circle_outline),
+                    label: const Text('Add to This Month's Budget'),
+                  ),
+                  if (monthFunds.isNotEmpty) ...[
+                    const Divider(height: 26),
+                    Text(
+                      'Added This Month (${monthFunds.length})',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ...monthFunds.map((f) => Card(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          child: ListTile(
+                            dense: true,
+                            leading: const CircleAvatar(
+                              backgroundColor: Color(0x3300E676),
+                              child: Icon(
+                                Icons.south_west,
+                                color: Colors.greenAccent,
+                                size: 18,
+                              ),
+                            ),
+                            title: Text(
+                              f.source,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${f.paymentMode} • ${_fmtDate(f.date)}',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '+₹${f.amount.toStringAsFixed(0)}',
+                                  style: const TextStyle(
+                                    color: Colors.greenAccent,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.close, size: 16),
+                                  onPressed: () async {
+                                    await _deleteExtraFund(f.id);
+                                    setSheetState(() {});
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        )),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ).whenComplete(() {
+      sourceCtrl.dispose();
+      amountCtrl.dispose();
+    });
   }
 
   Future<void> _saveFriendUpiIds() async {
@@ -1766,11 +2019,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       .where((e) => e.isFixed)
       .fold(0.0, (sum, e) => sum + e.amount);
 
+  List<ExtraFund> get _thisMonthExtraFunds {
+    final now = DateTime.now();
+    return _extraFunds
+        .where((x) => x.date.year == now.year && x.date.month == now.month)
+        .toList();
+  }
+
+  double get _thisMonthExtraTotal =>
+      _thisMonthExtraFunds.fold(0.0, (sum, x) => sum + x.amount);
+
+  double get _effectiveMonthlyBudget => _monthlyBudget + _thisMonthExtraTotal;
+
   double get _safePerDay {
     final now = DateTime.now();
     final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
     final daysLeft = math.max(1, daysInMonth - now.day + 1);
-    return math.max(0.0, (_monthlyBudget - _thisMonthDailyTotal) / daysLeft);
+    return math.max(
+      0.0,
+      (_effectiveMonthlyBudget - _thisMonthDailyTotal) / daysLeft,
+    );
   }
 
   void _shiftChartMonth(int delta) {
@@ -1930,7 +2198,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final dailyList = _thisMonthDailyExpenses;
     final dailySpent = _thisMonthDailyTotal;
     final fixedSpent = _thisMonthFixedTotal;
-    final ratio = _monthlyBudget > 0 ? (dailySpent / _monthlyBudget) : 0.0;
+    final extraAdded = _thisMonthExtraTotal;
+    final effectiveBudget = _effectiveMonthlyBudget;
+    final ratio = effectiveBudget > 0 ? (dailySpent / effectiveBudget) : 0.0;
     final cashSpent = dailyList
         .where((e) => e.paymentMode == 'Cash')
         .fold(0.0, (s, e) => s + e.amount);
@@ -1987,7 +2257,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       curve: Curves.easeOutCubic,
                       builder: (_, safeVal, __) => Text(
                         ratio >= 1.0
-                            ? 'Over by ₹${(dailySpent - _monthlyBudget).toStringAsFixed(0)}'
+                            ? 'Over by ₹${(dailySpent - effectiveBudget).toStringAsFixed(0)}'
                             : 'Safe: ₹${safeVal.toStringAsFixed(0)}/day',
                         style: TextStyle(
                           fontSize: 11,
@@ -2040,11 +2310,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       color: onHero.withAlpha(220),
                     ),
                   ),
-                  Text(
-                    'Budget ₹${_monthlyBudget.toStringAsFixed(0)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: onHero.withAlpha(200),
+                  GestureDetector(
+                    onTap: _openExtraFundsSheet,
+                    child: Text(
+                      extraAdded > 0
+                          ? 'Budget ₹${_monthlyBudget.toStringAsFixed(0)} + ₹${extraAdded.toStringAsFixed(0)}'
+                          : 'Budget ₹${_monthlyBudget.toStringAsFixed(0)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: extraAdded > 0 ? FontWeight.w700 : FontWeight.normal,
+                        color: onHero.withAlpha(220),
+                      ),
                     ),
                   ),
                 ],
@@ -2137,6 +2413,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             Row(
               children: [
+                BouncyTap(
+                  child: TextButton.icon(
+                    onPressed: _openExtraFundsSheet,
+                    icon: const Icon(Icons.add_card, size: 15),
+                    label: const Text('+ Extra', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
                 BouncyTap(
                   child: TextButton.icon(
                     onPressed: () => _openExpenseSheet(
