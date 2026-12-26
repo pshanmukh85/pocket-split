@@ -75,6 +75,130 @@ class _BouncyTapState extends State<BouncyTap>
   }
 }
 
+/// Smooth one-shot fade + slide-up entrance animation for cards & sections
+class StaggeredEntrance extends StatefulWidget {
+  final Widget child;
+  final Duration delay;
+  final Duration duration;
+  final double slideY;
+
+  const StaggeredEntrance({
+    super.key,
+    required this.child,
+    this.delay = Duration.zero,
+    this.duration = const Duration(milliseconds: 280),
+    this.slideY = 0.06,
+  });
+
+  @override
+  State<StaggeredEntrance> createState() => _StaggeredEntranceState();
+}
+
+class _StaggeredEntranceState extends State<StaggeredEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: widget.duration);
+    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic);
+    _fade = curved;
+    _slide = Tween<Offset>(
+      begin: Offset(0, widget.slideY),
+      end: Offset.zero,
+    ).animate(curved);
+
+    if (widget.delay == Duration.zero) {
+      _ctrl.forward();
+    } else {
+      Future.delayed(widget.delay, () {
+        if (mounted) _ctrl.forward();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _fade,
+      child: SlideTransition(
+        position: _slide,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Subtle GPU-composited breathing pulse for status badges & theme pills
+class PulseBadge extends StatefulWidget {
+  final Widget child;
+  final bool active;
+
+  const PulseBadge({
+    super.key,
+    required this.child,
+    this.active = true,
+  });
+
+  @override
+  State<PulseBadge> createState() => _PulseBadgeState();
+}
+
+class _PulseBadgeState extends State<PulseBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
+    _scale = Tween<double>(begin: 1.0, end: 1.045).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
+    );
+    if (widget.active) _ctrl.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant PulseBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !_ctrl.isAnimating) {
+      _ctrl.repeat(reverse: true);
+    } else if (!widget.active && _ctrl.isAnimating) {
+      _ctrl.stop();
+      _ctrl.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: ScaleTransition(
+        scale: _scale,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 /// Animated opening reveal using assets/app_icon.png with GPU-scaled sonar rings
 class AnimatedSplashOverlay extends StatefulWidget {
   final Widget child;
@@ -95,7 +219,7 @@ class _AnimatedSplashOverlayState extends State<AnimatedSplashOverlay>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 1150),
     );
     _ctrl.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
@@ -219,7 +343,9 @@ class _AnimatedSplashOverlayState extends State<AnimatedSplashOverlay>
                                           shape: BoxShape.circle,
                                           border: Border.all(
                                             color: scheme.primary.withAlpha(
-                                              ((1.0 - ringT) * 140).round(),
+                                              ((1.0 - ringT) * 140)
+                                                  .round()
+                                                  .clamp(0, 255),
                                             ),
                                             width: 2.5,
                                           ),
@@ -236,7 +362,9 @@ class _AnimatedSplashOverlayState extends State<AnimatedSplashOverlay>
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
                                           color: scheme.primary.withAlpha(
-                                            ((1.0 - ringT) * 42).round(),
+                                            ((1.0 - ringT) * 42)
+                                                .round()
+                                                .clamp(0, 255),
                                           ),
                                         ),
                                       ),
@@ -250,7 +378,7 @@ class _AnimatedSplashOverlayState extends State<AnimatedSplashOverlay>
                             ),
                             const SizedBox(height: 12),
                             Opacity(
-                              opacity: textT,
+                              opacity: textT.clamp(0.0, 1.0),
                               child: Transform.translate(
                                 offset: Offset(0, 14 * (1 - textT)),
                                 child: titleBlock,
@@ -474,7 +602,7 @@ class _ShimmerSweepOverlayState extends State<ShimmerSweepOverlay>
   }
 }
 
-/// Live pulsing sonar dot indicating Auto-Detect is actively listening (GPU-scaled)
+/// Dual-ring GPU-composited sonar dot indicating Auto-Detect is actively listening
 class LiveRadarDot extends StatefulWidget {
   final bool active;
   final Color activeColor;
@@ -492,21 +620,41 @@ class LiveRadarDot extends StatefulWidget {
 class _LiveRadarDotState extends State<LiveRadarDot>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
-  late final Animation<double> _scale;
-  late final Animation<double> _opacity;
+  late final Animation<double> _scale1;
+  late final Animation<double> _opacity1;
+  late final Animation<double> _scale2;
+  late final Animation<double> _opacity2;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
+      duration: const Duration(milliseconds: 1700),
     );
-    _scale = Tween<double>(begin: 0.36, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic),
+    _scale1 = Tween<double>(begin: 0.36, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _ctrl,
+        curve: const Interval(0.0, 0.85, curve: Curves.easeOutCubic),
+      ),
     );
-    _opacity = Tween<double>(begin: 0.5, end: 0.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeOut),
+    _opacity1 = Tween<double>(begin: 0.55, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _ctrl,
+        curve: const Interval(0.0, 0.85, curve: Curves.easeOut),
+      ),
+    );
+    _scale2 = Tween<double>(begin: 0.36, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _ctrl,
+        curve: const Interval(0.30, 1.0, curve: Curves.easeOutCubic),
+      ),
+    );
+    _opacity2 = Tween<double>(begin: 0.35, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _ctrl,
+        curve: const Interval(0.30, 1.0, curve: Curves.easeOut),
+      ),
     );
     if (widget.active) _ctrl.repeat();
   }
@@ -541,15 +689,29 @@ class _LiveRadarDotState extends State<LiveRadarDot>
           alignment: Alignment.center,
           children: [
             FadeTransition(
-              opacity: _opacity,
+              opacity: _opacity1,
               child: ScaleTransition(
-                scale: _scale,
+                scale: _scale1,
                 child: Container(
                   width: 28,
                   height: 28,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: widget.activeColor,
+                  ),
+                ),
+              ),
+            ),
+            FadeTransition(
+              opacity: _opacity2,
+              child: ScaleTransition(
+                scale: _scale2,
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: widget.activeColor, width: 1.5),
                   ),
                 ),
               ),
@@ -632,7 +794,7 @@ class FloatingNavItem {
   });
 }
 
-/// Sleek floating pill bottom navigation bar with snappy active tabs
+/// Sleek floating pill bottom navigation bar with a gliding active indicator
 class FloatingGlassNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -651,9 +813,15 @@ class FloatingGlassNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+
     final scheme = Theme.of(context).colorScheme;
     final inactiveColor = scheme.onSurface.withAlpha(155);
     final clampedRadius = math.max(12.0, math.min(radius + 8, 28.0));
+    final safeIndex = currentIndex.clamp(0, items.length - 1);
+    final alignX = items.length == 1
+        ? 0.0
+        : -1.0 + (2.0 * safeIndex / (items.length - 1));
 
     return RepaintBoundary(
       child: SafeArea(
@@ -681,60 +849,71 @@ class FloatingGlassNavBar extends StatelessWidget {
                 ),
               ],
             ),
-            child: Row(
-              children: List.generate(items.length, (i) {
-                final item = items[i];
-                final selected = i == currentIndex;
-                return Expanded(
-                  child: BouncyTap(
-                    scaleFactor: 0.92,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onTap(i),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeOutCubic,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? scheme.primary.withAlpha(42)
-                              : Colors.transparent,
-                          borderRadius:
-                              BorderRadius.circular(clampedRadius - 6),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            AnimatedScale(
-                              scale: selected ? 1.12 : 0.96,
-                              duration: const Duration(milliseconds: 200),
-                              curve: Curves.easeOutBack,
-                              child: Icon(
-                                selected ? item.activeIcon : item.icon,
-                                size: 22,
-                                color:
-                                    selected ? scheme.primary : inactiveColor,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 180),
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color:
-                                    selected ? scheme.primary : inactiveColor,
-                              ),
-                              child: Text(item.label),
-                            ),
-                          ],
-                        ),
+            child: Stack(
+              children: [
+                AnimatedAlign(
+                  alignment: Alignment(alignX, 0),
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / items.length,
+                    heightFactor: 1.0,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: scheme.primary.withAlpha(42),
+                        borderRadius:
+                            BorderRadius.circular(clampedRadius - 6),
                       ),
                     ),
                   ),
-                );
-              }),
+                ),
+                Row(
+                  children: List.generate(items.length, (i) {
+                    final item = items[i];
+                    final selected = i == safeIndex;
+                    return Expanded(
+                      child: BouncyTap(
+                        scaleFactor: 0.92,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onTap(i),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              AnimatedScale(
+                                scale: selected ? 1.12 : 0.96,
+                                duration: const Duration(milliseconds: 200),
+                                curve: Curves.easeOutBack,
+                                child: Icon(
+                                  selected ? item.activeIcon : item.icon,
+                                  size: 22,
+                                  color: selected
+                                      ? scheme.primary
+                                      : inactiveColor,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 180),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? scheme.primary
+                                      : inactiveColor,
+                                ),
+                                child: Text(item.label),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ],
             ),
           ),
         ),
@@ -764,6 +943,7 @@ class _PulsingFabWrapperState extends State<PulsingFabWrapper>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   late final Animation<double> _glowOpacity;
+  late final Animation<double> _glowScale;
 
   @override
   void initState() {
@@ -772,9 +952,9 @@ class _PulsingFabWrapperState extends State<PulsingFabWrapper>
       vsync: this,
       duration: const Duration(milliseconds: 2000),
     )..repeat(reverse: true);
-    _glowOpacity = Tween<double>(begin: 0.45, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
-    );
+    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+    _glowOpacity = Tween<double>(begin: 0.42, end: 1.0).animate(curved);
+    _glowScale = Tween<double>(begin: 0.98, end: 1.04).animate(curved);
   }
 
   @override
@@ -793,18 +973,21 @@ class _PulsingFabWrapperState extends State<PulsingFabWrapper>
           children: [
             Positioned.fill(
               child: IgnorePointer(
-                child: FadeTransition(
-                  opacity: _glowOpacity,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(widget.radius),
-                      boxShadow: [
-                        BoxShadow(
-                          color: widget.glowColor.withAlpha(130),
-                          blurRadius: 18,
-                          spreadRadius: 2,
-                        ),
-                      ],
+                child: ScaleTransition(
+                  scale: _glowScale,
+                  child: FadeTransition(
+                    opacity: _glowOpacity,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(widget.radius),
+                        boxShadow: [
+                          BoxShadow(
+                            color: widget.glowColor.withAlpha(130),
+                            blurRadius: 18,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -973,13 +1156,26 @@ class _ParticleBurstPainter extends CustomPainter {
     if (progress < 0.7) {
       final ringT = progress / 0.7;
       final ringPaint = Paint()
-        ..color = color.withAlpha(((1.0 - ringT) * 140).round())
+        ..color = color.withAlpha(((1.0 - ringT) * 140).round().clamp(0, 255))
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3.0 * (1.0 - ringT);
       canvas.drawCircle(
         center,
         18 + (105 * Curves.easeOut.transform(ringT)),
         ringPaint,
+      );
+    }
+
+    if (progress > 0.12 && progress < 0.82) {
+      final ring2T = (progress - 0.12) / 0.7;
+      final ring2Paint = Paint()
+        ..color = Colors.white.withAlpha(((1.0 - ring2T) * 90).round().clamp(0, 255))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6 * (1.0 - ring2T);
+      canvas.drawCircle(
+        center,
+        12 + (78 * Curves.easeOut.transform(ring2T)),
+        ring2Paint,
       );
     }
 
