@@ -97,6 +97,7 @@ const List<FloatingNavItem> kNavItems = [
 ];
 
 class QuickTemplate {
+  final String id;
   final String label;
   final String merchant;
   final double amount;
@@ -105,6 +106,7 @@ class QuickTemplate {
   final bool isFixed;
 
   const QuickTemplate({
+    required this.id,
     required this.label,
     required this.merchant,
     required this.amount,
@@ -112,10 +114,41 @@ class QuickTemplate {
     required this.paymentMode,
     this.isFixed = false,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'merchant': merchant,
+        'amount': amount,
+        'category': category,
+        'payment_mode': paymentMode,
+        'is_fixed': isFixed,
+      };
+
+  factory QuickTemplate.fromJson(Map<String, dynamic> map) {
+    final amt = (map['amount'] as num?)?.toDouble() ?? 0.0;
+    final merch = map['merchant']?.toString() ?? 'Quick Spend';
+    final rawLabel = map['label']?.toString().trim() ?? '';
+    final amtText = amt % 1 == 0 ? amt.toStringAsFixed(0) : amt.toStringAsFixed(2);
+    return QuickTemplate(
+      id: map['id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      label: rawLabel.isEmpty ? '$merch ₹$amtText' : rawLabel,
+      merchant: merch,
+      amount: amt,
+      category: kCategories.contains(map['category'])
+          ? map['category'].toString()
+          : 'Other',
+      paymentMode: kPaymentModes.contains(map['payment_mode'])
+          ? map['payment_mode'].toString()
+          : 'Cash',
+      isFixed: map['is_fixed'] == true,
+    );
+  }
 }
 
 const List<QuickTemplate> kQuickTemplates = [
   QuickTemplate(
+    id: 'tpl_chai',
     label: 'Chai ₹15',
     merchant: 'Chai',
     amount: 15,
@@ -123,6 +156,7 @@ const List<QuickTemplate> kQuickTemplates = [
     paymentMode: 'Cash',
   ),
   QuickTemplate(
+    id: 'tpl_auto',
     label: 'Auto ₹30',
     merchant: 'Auto Fare',
     amount: 30,
@@ -130,6 +164,7 @@ const List<QuickTemplate> kQuickTemplates = [
     paymentMode: 'Cash',
   ),
   QuickTemplate(
+    id: 'tpl_snacks',
     label: 'Snacks ₹50',
     merchant: 'Snacks',
     amount: 50,
@@ -137,6 +172,7 @@ const List<QuickTemplate> kQuickTemplates = [
     paymentMode: 'Cash',
   ),
   QuickTemplate(
+    id: 'tpl_mess',
     label: 'Mess ₹80',
     merchant: 'Mess Meal',
     amount: 80,
@@ -144,6 +180,7 @@ const List<QuickTemplate> kQuickTemplates = [
     paymentMode: 'UPI',
   ),
   QuickTemplate(
+    id: 'tpl_print',
     label: 'Print ₹20',
     merchant: 'Xerox & Print',
     amount: 20,
@@ -778,6 +815,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<Expense> _expenses = [];
   List<SavingsGoal> _goals = [];
   List<ExtraFund> _extraFunds = [];
+  List<QuickTemplate> _quickTemplates = List<QuickTemplate>.from(kQuickTemplates);
   double _monthlyBudget = 5000;
   String _userUpiId = '';
   String _userUpiName = '';
@@ -985,6 +1023,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     parsedExtra.sort((a, b) => b.date.compareTo(a.date));
 
+    final rawTemplates = prefs.getString('quick_templates_v1');
+    List<QuickTemplate> parsedTemplates =
+        List<QuickTemplate>.from(kQuickTemplates);
+    if (rawTemplates != null) {
+      try {
+        final decoded = jsonDecode(rawTemplates) as List<dynamic>;
+        parsedTemplates = decoded
+            .map((item) => QuickTemplate.fromJson(item as Map<String, dynamic>))
+            .toList();
+      } catch (_) {}
+    }
+
     setState(() {
       _monthlyBudget = prefs.getDouble('monthly_budget') ?? 5000;
       _userUpiId = prefs.getString('user_upi_id') ?? '';
@@ -995,6 +1045,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _friendUpiIds = parsedFriendUpis;
       _goals = parsedGoals;
       _extraFunds = parsedExtra;
+      _quickTemplates = parsedTemplates;
 
       _budgetCtrl.text = _monthlyBudget.toStringAsFixed(0);
       _upiIdCtrl.text = _userUpiId;
@@ -1030,6 +1081,82 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await prefs.setString(
       'extra_funds_v1',
       jsonEncode(_extraFunds.map((x) => x.toJson()).toList()),
+    );
+  }
+
+  Future<void> _saveQuickTemplates() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'quick_templates_v1',
+      jsonEncode(_quickTemplates.map((t) => t.toJson()).toList()),
+    );
+  }
+
+  Future<void> _upsertQuickTemplate(QuickTemplate tpl) async {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      final idx = _quickTemplates.indexWhere((t) => t.id == tpl.id);
+      if (idx != -1) {
+        _quickTemplates[idx] = tpl;
+      } else {
+        _quickTemplates.add(tpl);
+      }
+    });
+    await _saveQuickTemplates();
+    if (mounted) {
+      _triggerBurst(
+        label: 'Saved "${tpl.label}"',
+        color: Theme.of(context).colorScheme.primary,
+        icon: Icons.bolt,
+      );
+    }
+  }
+
+  Future<void> _deleteQuickTemplate(String id) async {
+    HapticFeedback.selectionClick();
+    setState(() => _quickTemplates.removeWhere((t) => t.id == id));
+    await _saveQuickTemplates();
+  }
+
+  Future<void> _moveQuickTemplate(int index, int delta) async {
+    final target = index + delta;
+    if (target < 0 || target >= _quickTemplates.length) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      final item = _quickTemplates.removeAt(index);
+      _quickTemplates.insert(target, item);
+    });
+    await _saveQuickTemplates();
+  }
+
+  Future<void> _resetQuickTemplates() async {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _quickTemplates = List<QuickTemplate>.from(kQuickTemplates);
+    });
+    await _saveQuickTemplates();
+    if (mounted) {
+      _triggerBurst(
+        label: 'Defaults Restored',
+        color: Theme.of(context).colorScheme.primary,
+        icon: Icons.restart_alt,
+      );
+    }
+  }
+
+  void _openQuickTemplatesManager() {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _QuickTemplatesManagerSheet(
+        getTemplates: () => _quickTemplates,
+        onUpsert: _upsertQuickTemplate,
+        onDelete: _deleteQuickTemplate,
+        onMove: _moveQuickTemplate,
+        onReset: _resetQuickTemplates,
+      ),
     );
   }
 
@@ -2377,6 +2504,53 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildSubtleActionPill({
+    required IconData icon,
+    required String label,
+    required Color iconColor,
+    required PocketThemeStyle style,
+    required VoidCallback onTap,
+  }) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final pillRadius = math.min(style.cardRadius, 12.0);
+    return BouncyTap(
+      scaleFactor: 0.94,
+      child: Material(
+        color: onSurface.withAlpha(10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(pillRadius),
+          side: BorderSide(color: style.cardBorderColor, width: 1),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(pillRadius),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 14, color: iconColor.withAlpha(215)),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: onSurface.withAlpha(205),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDashboard(PocketThemeStyle style) {
     final muted = Theme.of(context).colorScheme.onSurface.withAlpha(155);
     final query = _searchQuery.trim().toLowerCase();
@@ -2404,65 +2578,118 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         const SizedBox(height: 10),
         _buildAutoDetectBanner(),
         const SizedBox(height: 10),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              '1-Tap Quick Log',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            Row(
-              children: [
-                BouncyTap(
-                  child: TextButton.icon(
-                    onPressed: _openExtraFundsSheet,
-                    icon: const Icon(Icons.add_card, size: 15),
-                    label: const Text('+ Extra', style: TextStyle(fontSize: 12)),
-                  ),
+        Padding(
+          padding: const EdgeInsets.only(left: 2, right: 2, bottom: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '1-Tap Quick Log',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: muted,
+                  letterSpacing: 0.3,
                 ),
-                BouncyTap(
-                  child: TextButton.icon(
-                    onPressed: () => _openExpenseSheet(
-                      initialMode: 'UPI',
-                      initialFixed: true,
+              ),
+              GestureDetector(
+                onTap: _openQuickTemplatesManager,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.tune, size: 13, color: muted),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Edit',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: muted,
+                      ),
                     ),
-                    icon: const Icon(Icons.autorenew, size: 15),
-                    label:
-                        const Text('Fixed / SIP', style: TextStyle(fontSize: 12)),
-                  ),
+                  ],
                 ),
-                BouncyTap(
-                  child: TextButton.icon(
-                    onPressed: () => _openExpenseSheet(initialMode: 'UPI'),
-                    icon: const Icon(Icons.add_circle_outline, size: 15),
-                    label: const Text('Online', style: TextStyle(fontSize: 12)),
-                  ),
-                ),
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
-            children: kQuickTemplates.map((tpl) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: BouncyTap(
-                  scaleFactor: 0.90,
-                  child: ActionChip(
-                    avatar: Icon(
-                      paymentModeIcon(tpl.paymentMode),
-                      size: 16,
-                      color: paymentModeColor(tpl.paymentMode),
+            children: _quickTemplates.isEmpty
+                ? [
+                    BouncyTap(
+                      scaleFactor: 0.92,
+                      child: ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.add, size: 15),
+                        label: const Text(
+                          'Add Quick Chip',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        onPressed: _openQuickTemplatesManager,
+                      ),
                     ),
-                    label: Text(tpl.label),
-                    onPressed: () => _quickLogTemplate(tpl),
-                  ),
-                ),
-              );
-            }).toList(),
+                  ]
+                : _quickTemplates.map((tpl) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: BouncyTap(
+                        scaleFactor: 0.90,
+                        child: ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: Icon(
+                            paymentModeIcon(tpl.paymentMode),
+                            size: 15,
+                            color: paymentModeColor(tpl.paymentMode),
+                          ),
+                          label: Text(
+                            tpl.label,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: () => _quickLogTemplate(tpl),
+                        ),
+                      ),
+                    );
+                  }).toList(),
           ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _buildSubtleActionPill(
+                icon: Icons.add_card,
+                label: 'Extra Money',
+                iconColor: Colors.greenAccent,
+                style: style,
+                onTap: _openExtraFundsSheet,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: _buildSubtleActionPill(
+                icon: Icons.autorenew,
+                label: 'Fixed / SIP',
+                iconColor: const Color(0xFFB388FF),
+                style: style,
+                onTap: () => _openExpenseSheet(
+                  initialMode: 'UPI',
+                  initialFixed: true,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: _buildSubtleActionPill(
+                icon: Icons.add_circle_outline,
+                label: 'Online',
+                iconColor: const Color(0xFF26C6DA),
+                style: style,
+                onTap: () => _openExpenseSheet(initialMode: 'UPI'),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         TextField(
@@ -3419,6 +3646,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
         ),
+        const SizedBox(height: 10),
+        BouncyTap(
+          scaleFactor: 0.97,
+          child: Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.bolt,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: const Text(
+                '1-Tap Quick Log Templates',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_quickTemplates.length} custom chips — add, edit, reorder or reset',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _openQuickTemplatesManager,
+            ),
+          ),
+        ),
         const SizedBox(height: 18),
         const Text(
           'Budget & UPI Settle Profile',
@@ -4170,6 +4419,383 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _QuickTemplatesManagerSheet extends StatefulWidget {
+  final List<QuickTemplate> Function() getTemplates;
+  final Future<void> Function(QuickTemplate) onUpsert;
+  final Future<void> Function(String) onDelete;
+  final Future<void> Function(int, int) onMove;
+  final Future<void> Function() onReset;
+
+  const _QuickTemplatesManagerSheet({
+    required this.getTemplates,
+    required this.onUpsert,
+    required this.onDelete,
+    required this.onMove,
+    required this.onReset,
+  });
+
+  @override
+  State<_QuickTemplatesManagerSheet> createState() =>
+      _QuickTemplatesManagerSheetState();
+}
+
+class _QuickTemplatesManagerSheetState
+    extends State<_QuickTemplatesManagerSheet> {
+  Future<void> _openEditor({QuickTemplate? initial}) async {
+    final result = await showDialog<QuickTemplate>(
+      context: context,
+      builder: (_) => _QuickTemplateEditorDialog(initial: initial),
+    );
+    if (result != null) {
+      await widget.onUpsert(result);
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final templates = widget.getTemplates();
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final muted = onSurface.withAlpha(155);
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: onSurface.withAlpha(70),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              Icon(Icons.bolt, color: primary, size: 22),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '1-Tap Quick Log Templates',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+              ),
+              TextButton(
+                onPressed: () async {
+                  await widget.onReset();
+                  if (mounted) setState(() {});
+                },
+                child: const Text('Reset'),
+              ),
+            ],
+          ),
+          Text(
+            'Tap any chip to edit it, reorder with arrows, or add your own daily shortcuts.',
+            style: TextStyle(fontSize: 12, color: muted),
+          ),
+          const SizedBox(height: 12),
+          Flexible(
+            child: templates.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 28),
+                    child: Center(
+                      child: Text(
+                        'No quick templates yet.\nTap "Add Template" below to create one.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: templates.length,
+                    itemBuilder: (_, idx) {
+                      final tpl = templates[idx];
+                      final modeColor = paymentModeColor(tpl.paymentMode);
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          dense: true,
+                          onTap: () => _openEditor(initial: tpl),
+                          leading: CircleAvatar(
+                            radius: 18,
+                            backgroundColor: modeColor.withAlpha(38),
+                            child: Icon(
+                              paymentModeIcon(tpl.paymentMode),
+                              size: 18,
+                              color: modeColor,
+                            ),
+                          ),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  tpl.label,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              if (tpl.isFixed) ...[
+                                const SizedBox(width: 6),
+                                const _ModeBadge(
+                                  label: 'Fixed',
+                                  color: Color(0xFFB388FF),
+                                ),
+                              ],
+                            ],
+                          ),
+                          subtitle: Text(
+                            '${tpl.merchant} • ${tpl.category} • ${tpl.paymentMode}',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: muted),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (idx > 0)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Move up',
+                                  icon: const Icon(Icons.arrow_upward, size: 17),
+                                  onPressed: () async {
+                                    await widget.onMove(idx, -1);
+                                    if (mounted) setState(() {});
+                                  },
+                                ),
+                              if (idx < templates.length - 1)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Move down',
+                                  icon:
+                                      const Icon(Icons.arrow_downward, size: 17),
+                                  onPressed: () async {
+                                    await widget.onMove(idx, 1);
+                                    if (mounted) setState(() {});
+                                  },
+                                ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Delete template',
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
+                                  color: Colors.redAccent,
+                                ),
+                                onPressed: () async {
+                                  await widget.onDelete(tpl.id);
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          const SizedBox(height: 10),
+          BouncyTap(
+            child: FilledButton.icon(
+              onPressed: () => _openEditor(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Quick Template'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickTemplateEditorDialog extends StatefulWidget {
+  final QuickTemplate? initial;
+
+  const _QuickTemplateEditorDialog({this.initial});
+
+  @override
+  State<_QuickTemplateEditorDialog> createState() =>
+      _QuickTemplateEditorDialogState();
+}
+
+class _QuickTemplateEditorDialogState
+    extends State<_QuickTemplateEditorDialog> {
+  late final TextEditingController _merchantCtrl;
+  late final TextEditingController _amountCtrl;
+  late final TextEditingController _labelCtrl;
+  late String _category;
+  late String _paymentMode;
+  late bool _isFixed;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.initial;
+    _merchantCtrl = TextEditingController(text: t?.merchant ?? '');
+    _amountCtrl = TextEditingController(
+      text: t == null
+          ? ''
+          : (t.amount % 1 == 0
+              ? t.amount.toStringAsFixed(0)
+              : t.amount.toStringAsFixed(2)),
+    );
+    _labelCtrl = TextEditingController(text: t?.label ?? '');
+    _category = t?.category ?? 'Food';
+    _paymentMode = t?.paymentMode ?? 'Cash';
+    _isFixed = t?.isFixed ?? false;
+  }
+
+  @override
+  void dispose() {
+    _merchantCtrl.dispose();
+    _amountCtrl.dispose();
+    _labelCtrl.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final merchant = _merchantCtrl.text.trim();
+    final amount =
+        double.tryParse(_amountCtrl.text.replaceAll(',', '').trim());
+    if (merchant.isEmpty || amount == null || amount <= 0) {
+      HapticFeedback.heavyImpact();
+      return;
+    }
+
+    final amtText =
+        amount % 1 == 0 ? amount.toStringAsFixed(0) : amount.toStringAsFixed(2);
+    final customLabel = _labelCtrl.text.trim();
+    final finalLabel =
+        customLabel.isEmpty ? '$merchant ₹$amtText' : customLabel;
+
+    final tpl = QuickTemplate(
+      id: widget.initial?.id ??
+          'tpl_${DateTime.now().millisecondsSinceEpoch}',
+      label: finalLabel,
+      merchant: merchant,
+      amount: amount,
+      category: _category,
+      paymentMode: _paymentMode,
+      isFixed: _isFixed,
+    );
+    Navigator.pop(context, tpl);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEdit = widget.initial != null;
+    return AlertDialog(
+      title: Text(isEdit ? 'Edit Quick Template' : 'New Quick Template'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _merchantCtrl,
+              autofocus: !isEdit,
+              decoration: const InputDecoration(
+                labelText: 'Merchant / Expense Name',
+                hintText: 'e.g. Cold Coffee, Bus Ticket',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _amountCtrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Amount (₹)',
+                hintText: '40',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _labelCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Chip Label (optional)',
+                hintText: 'Auto: Name ₹Amount',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: _category,
+              decoration: const InputDecoration(
+                labelText: 'Category',
+                border: OutlineInputBorder(),
+              ),
+              items: kCategories
+                  .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) {
+                  setState(() {
+                    _category = v;
+                    if (v == 'Investments & SIP') _isFixed = true;
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: kPaymentModes.map((mode) {
+                return ChoiceChip(
+                  avatar: Icon(
+                    paymentModeIcon(mode),
+                    size: 15,
+                    color: paymentModeColor(mode),
+                  ),
+                  label: Text(mode),
+                  selected: _paymentMode == mode,
+                  onSelected: (_) => setState(() => _paymentMode = mode),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 6),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text(
+                'Mark as Fixed / Auto-Pay',
+                style: TextStyle(fontSize: 13),
+              ),
+              value: _isFixed,
+              onChanged: (v) => setState(() => _isFixed = v),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: Text(isEdit ? 'Save' : 'Add'),
+        ),
+      ],
     );
   }
 }
