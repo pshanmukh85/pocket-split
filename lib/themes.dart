@@ -146,6 +146,32 @@ const List<ThemePreset> kThemePresets = [
     brightness: Brightness.dark,
     icon: Icons.shield,
   ),
+  ThemePreset(
+    id: 'cyberpunk',
+    name: 'Cyberpunk',
+    subtitle: 'Neon Cyan & Magenta',
+    primary: Color(0xFF00E5FF),
+    accent: Color(0xFFFF2A85),
+    scaffoldBg: Color(0xFF070812),
+    cardBg: Color(0xFF121426),
+    borderColor: Color(0xFF2B2F55),
+    radius: 12,
+    brightness: Brightness.dark,
+    icon: Icons.bolt,
+  ),
+  ThemePreset(
+    id: 'daylight',
+    name: 'Daylight',
+    subtitle: 'Crisp Minimal Light',
+    primary: Color(0xFF00897B),
+    accent: Color(0xFF0F766E),
+    scaffoldBg: Color(0xFFF5F7FA),
+    cardBg: Color(0xFFFFFFFF),
+    borderColor: Color(0xFFDCE3EC),
+    radius: 16,
+    brightness: Brightness.light,
+    icon: Icons.wb_sunny_outlined,
+  ),
 ];
 
 const List<Color> kCustomSwatches = [
@@ -328,20 +354,36 @@ class ThemeStudioSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onSurfaceMuted =
-        Theme.of(context).colorScheme.onSurface.withAlpha(155);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final onSurfaceMuted = onSurface.withAlpha(155);
 
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
         final isCustom = controller.presetId == 'custom';
+        final onCustomHero = controller.customPrimary.computeLuminance() > 0.62
+            ? Colors.black87
+            : Colors.white;
+
         return SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: onSurface.withAlpha(70),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
                 const Text(
                   'Theme Studio',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
@@ -388,6 +430,77 @@ class ThemeStudioSheet extends StatelessWidget {
                 ),
                 if (isCustom) ...[
                   const Divider(height: 28),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          controller.customPrimary,
+                          controller.customAccent,
+                        ],
+                      ),
+                      borderRadius:
+                          BorderRadius.circular(controller.customRadius),
+                      boxShadow: [
+                        BoxShadow(
+                          color: controller.customPrimary.withAlpha(75),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'LIVE PREVIEW',
+                              style: TextStyle(
+                                fontSize: 10,
+                                letterSpacing: 1.0,
+                                fontWeight: FontWeight.w700,
+                                color: onCustomHero.withAlpha(195),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '₹1,420.00',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: onCustomHero,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withAlpha(55),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            'Safe: ₹185/day',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: onCustomHero,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   const Text(
                     'Primary Color',
                     style: TextStyle(fontWeight: FontWeight.w600),
@@ -502,12 +615,16 @@ class _PresetTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
         width: width,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
           gradient: LinearGradient(
-            colors: [primary.withAlpha(42), accent.withAlpha(30)],
+            colors: [
+              primary.withAlpha(selected ? 64 : 40),
+              accent.withAlpha(selected ? 46 : 26),
+            ],
           ),
           border: Border.all(
             color: selected ? primary : onSurface.withAlpha(32),
@@ -531,9 +648,22 @@ class _PresetTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              name,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  Icon(Icons.check_circle, size: 15, color: primary),
+              ],
             ),
             Text(
               subtitle,
@@ -564,7 +694,8 @@ class _SwatchRow extends StatelessWidget {
         final isSelected = selected.toARGB32() == color.toARGB32();
         return GestureDetector(
           onTap: () => onPick(color),
-          child: Container(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
             width: 34,
             height: 34,
             decoration: BoxDecoration(
@@ -574,6 +705,14 @@ class _SwatchRow extends StatelessWidget {
                 color: isSelected ? onSurface : Colors.transparent,
                 width: 2.5,
               ),
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: color.withAlpha(120),
+                        blurRadius: 10,
+                      ),
+                    ]
+                  : null,
             ),
             child: isSelected
                 ? Icon(

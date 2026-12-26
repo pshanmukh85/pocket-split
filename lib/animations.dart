@@ -860,9 +860,13 @@ class FloatingGlassNavBar extends StatelessWidget {
                     heightFactor: 1.0,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: scheme.primary.withAlpha(42),
+                        color: scheme.primary.withAlpha(40),
                         borderRadius:
                             BorderRadius.circular(clampedRadius - 6),
+                        border: Border.all(
+                          color: scheme.primary.withAlpha(90),
+                          width: 1,
+                        ),
                       ),
                     ),
                   ),
